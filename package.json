@@ -1,7 +1,7 @@
 {
   "name": "postgres-mcp-server",
   "version": "1.0.0",
-  "description": "MCP server for PostgreSQL database queries via Cloud SQL Proxy",
+  "description": "Read-only MCP server for PostgreSQL: schema inspection, safe SQL queries, EXPLAIN plans, row counts, and foreign keys",
   "type": "module",
   "main": "dist/index.js",
   "repository": {

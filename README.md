@@ -29,13 +29,7 @@ Requirements: Node.js 20.19+, 22.13+, or 24+ (see `engines` in `package.json`); 
 | `DB_STATEMENT_TIMEOUT` | `15000` | Per-statement timeout in integer milliseconds |
 | `DB_CONNECT_TIMEOUT` | `10000` | Connection timeout in integer milliseconds |
 
-The server only opens TCP connections and does not manage a Cloud SQL Proxy process. Start the proxy locally:
-
-```bash
-cloud-sql-proxy --port 5432 project:region:instance
-```
-
-Then set `DB_HOST=127.0.0.1` and `DB_PORT=5432`. The proxy owns authentication and TLS.
+The server only opens TCP connections to `DB_HOST`/`DB_PORT`; authentication and TLS are handled by PostgreSQL or your own tunnel.
 
 ## Connect a client
 
@@ -143,7 +137,7 @@ Repeat the `USAGE`/`SELECT` grants for every schema you want to expose.
 
 | Symptom | Likely cause | Fix |
 |---------|--------------|-----|
-| `ECONNREFUSED` | Database or proxy not listening | Start PostgreSQL/Cloud SQL Proxy and check `DB_HOST`/`DB_PORT` |
+| `ECONNREFUSED` | Database not listening | Start PostgreSQL and check `DB_HOST`/`DB_PORT` |
 | `password authentication failed` | Wrong credentials | Check `DB_USER`/`DB_PASSWORD` |
 | `permission denied for schema` or `table` | Role lacks grants | Grant `USAGE` on the schema and `SELECT` on the tables |
 | `Schema '<name>' does not exist` | Spelling or case mismatch | Use `public`, or double-quote a mixed-case schema |
