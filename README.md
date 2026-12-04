@@ -73,12 +73,12 @@ DB_HOST=localhost DB_USER=postgres node dist/index.js
 | `postgres_count_rows` | Exact or estimated row counts | `table_name`, `where_clause`, `exact`, `database` |
 | `postgres_list_relationships` | Foreign keys and JOIN hints | `table_name`, `database` |
 
-All tools except `postgres_list_databases` accept an optional `database` (defaults to `DB_NAME`, or the user's default database when unset). Every tool publishes an `outputSchema` matching its `structuredContent`.
+All tools except `postgres_list_databases` accept an optional `database` (defaults to `DB_NAME`, or the user's default database when unset). Every tool publishes an `outputSchema` matching its `structuredContent`. Text content is a one-line summary; full data is in `structuredContent`.
 
 ### Behavior notes
 
 - `postgres_query_data` runs one read-only statement (`SELECT`, `WITH`, `TABLE`, `VALUES`, `SHOW`, `EXPLAIN`); pass values with `$1`, `$2`. A server-side cursor preserves the SQL text and any existing `LIMIT`. `limit` defaults to 100 and caps at 1000; the response is trimmed to 25K characters, and `truncated: true` reports dropped rows or oversized cells, with `count` matching the returned `rows`.
-- `postgres_explain_query` returns the JSON plan in the text content and `structuredContent.plan`. `analyze: true` actually runs the statement with runtimes and buffer usage, still inside a read-only transaction and bounded by `DB_STATEMENT_TIMEOUT`.
+- `postgres_explain_query` returns the JSON plan in `structuredContent.plan` (text is a one-line summary). `analyze: true` actually runs the statement with runtimes and buffer usage, still inside a read-only transaction and bounded by `DB_STATEMENT_TIMEOUT`.
 - `postgres_count_rows` takes a `where_clause` without `WHERE`. `exact: true` (default) runs `COUNT(*)`; `exact: false` reads `reltuples`, which is cheap but needs `ANALYZE`, supports no `where_clause`, and excludes views. Negative estimates are reported as unavailable.
 - `postgres_list_relationships` returns one row per composite foreign-key column pair across non-system schemas, with source and target schemas plus JOIN hints. Filter with `table_name` (source or target) or `schema.table`.
 - `postgres_list_tables` defaults to schema `public`. `postgres_describe_table` returns columns, constraints (PRIMARY KEY, UNIQUE, CHECK, FOREIGN KEY with definitions), and indexes; a missing table returns empty arrays with a non-error message. `postgres_list_databases` lists non-template databases.

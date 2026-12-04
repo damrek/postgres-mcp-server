@@ -134,35 +134,10 @@ Error Handling:
         const constraints = mapConstraints(constraintsResult.rows);
         const indexes = mapIndexes(indexesResult.rows);
 
-        const lines = [`## Table: ${table}\n`];
-
-        lines.push('### Columns\n');
-        for (const col of columns) {
-          lines.push(`- **${col.name}**: ${col.type}${col.nullable ? ' (nullable)' : ' (not null)'}`);
-          if (col.default) lines.push(`  Default: ${col.default}`);
-        }
-
-        if (constraints.length > 0) {
-          lines.push('\n### Constraints\n');
-          for (const constraint of constraints) {
-            const columns = constraint.columns?.join(', ');
-            if (constraint.type === 'CHECK' || constraint.type === 'FOREIGN KEY') {
-              lines.push(`- **${constraint.type}** ${constraint.name}: ${constraint.definition ?? ''}`);
-            } else {
-              lines.push(`- **${constraint.type}** ${constraint.name}: (${columns})`);
-            }
-          }
-        }
-
-        if (indexes.length > 0) {
-          lines.push('\n### Indexes\n');
-          for (const index of indexes) {
-            lines.push(`- **${index.name}**: ${index.definition}`);
-          }
-        }
+        const summary = `Described ${schema}.${table}: ${columns.length} columns, ${constraints.length} constraints, ${indexes.length} indexes.`;
 
         return {
-          content: [{ type: 'text', text: lines.join('\n') }],
+          content: [{ type: 'text', text: summary }],
           structuredContent: {
             table,
             schema,

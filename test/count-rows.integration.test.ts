@@ -83,7 +83,7 @@ integrationTest('postgres_count_rows supports exact and estimated counts', async
       estimated: false,
       where_clause: null,
     });
-    assert.equal(textOf(exact), "Table 'phase4_count_probe' has 3 row(s) total");
+    assert.equal(textOf(exact), "Table 'phase4_count_probe' has 3 row(s).");
 
     const filtered = await tools.client.callTool({
       name: 'postgres_count_rows',
@@ -108,7 +108,7 @@ integrationTest('postgres_count_rows supports exact and estimated counts', async
     });
     assert.equal(
       textOf(estimate),
-      "Table 'public.phase4_count_probe' has approximately 3 row(s) (estimate)."
+      "Table 'public.phase4_count_probe' has ~3 row(s) (estimate)."
     );
 
     await admin.query('CREATE SCHEMA phase4_count_schema');
@@ -126,7 +126,7 @@ integrationTest('postgres_count_rows supports exact and estimated counts', async
     assert.equal(qualifiedContent?.count, 2);
     assert.equal(
       textOf(qualified),
-      "Table 'phase4_count_schema.phase4_count_probe' has approximately 2 row(s) (estimate)."
+      "Table 'phase4_count_schema.phase4_count_probe' has ~2 row(s) (estimate)."
     );
 
     const unsupported = await tools.client.callTool({

@@ -142,7 +142,7 @@ Error Handling:
             content: [
               {
                 type: 'text',
-                text: `Table '${schema}.${table}' has approximately ${estimate} row(s) (estimate).`,
+                text: `Table '${schema}.${table}' has ~${estimate} row(s) (estimate).`,
               },
             ],
             structuredContent: {
@@ -166,9 +166,7 @@ Error Handling:
           content: [
             {
               type: 'text',
-              text: params.where_clause
-                ? `Table '${params.table_name}' has ${count} row(s) matching: ${params.where_clause}`
-                : `Table '${params.table_name}' has ${count} row(s) total`,
+              text: `Table '${params.table_name}' has ${count} row(s).`,
             },
           ],
           structuredContent: {

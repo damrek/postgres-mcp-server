@@ -80,7 +80,7 @@ integrationTest('postgres_explain_query returns JSON plans and rejects writes', 
     assert.ok(explainedContent);
     assert.equal(explainedContent.analyze, false);
     assert.ok(Array.isArray(explainedContent.plan));
-    assert.equal(textOf(explained), JSON.stringify(explainedContent.plan, null, 2));
+    assert.equal(textOf(explained), 'Explain plan generated.');
 
     const plan = explainedContent.plan as Array<Record<string, unknown>>;
     const planNode = plan[0]?.Plan as Record<string, unknown> | undefined;
@@ -158,7 +158,7 @@ integrationTest('schema-scoped list_tables and describe_table resolve the reques
     assert.ok(scopedContent);
     assert.deepEqual(scopedContent.tables, ['phase4_scoped_probe']);
     assert.equal(scopedContent.schema, 'phase4_catalog_schema');
-    assert.match(textOf(scoped), /- phase4_scoped_probe/);
+    assert.match(textOf(scoped), /Found 1 table\(s\)/);
 
     const defaultTables = await tools.client.callTool({
       name: 'postgres_list_tables',
@@ -248,7 +248,7 @@ integrationTest('schema-scoped list_tables and describe_table resolve the reques
       (uppercaseDescribe.structuredContent as { schema: string } | undefined)?.schema,
       'phase4_catalog_schema'
     );
-    assert.match(textOf(uppercaseDescribe), /Table: phase4_scoped_probe/);
+    assert.match(textOf(uppercaseDescribe), /Described phase4_catalog_schema\.phase4_scoped_probe/);
 
     const mixedDescribe = await tools.client.callTool({
       name: 'postgres_describe_table',

@@ -70,7 +70,7 @@ Error Handling:
           content: [
             {
               type: 'text',
-              text: `Found ${tables.length} table(s):\n\n${tables.map((t) => `- ${t}`).join('\n')}`,
+              text: `Found ${tables.length} table(s) in '${schema}'.`,
             },
           ],
           structuredContent: {

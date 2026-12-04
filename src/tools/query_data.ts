@@ -17,11 +17,11 @@ export interface QueryDataResponse {
   structuredContent: QueryDataStructuredContent;
 }
 
-// The status prefix is short but variable, so reserve room for it up front.
-const TABLE_CHARACTER_LIMIT = CHARACTER_LIMIT - 200;
+// Keep a small margin below CHARACTER_LIMIT for the one-line summary.
+const STRUCTURED_CHARACTER_LIMIT = CHARACTER_LIMIT - 100;
 
 function fitsCharacterLimit(fields: string[], rows: Record<string, unknown>[]): boolean {
-  return formatRowsAsTable(fields, rows).length <= TABLE_CHARACTER_LIMIT;
+  return JSON.stringify({ rows, count: rows.length, fields }).length <= STRUCTURED_CHARACTER_LIMIT;
 }
 
 function capCells(
@@ -41,16 +41,15 @@ function capCells(
 }
 
 /**
- * Builds the tool response so both the text and structuredContent are bounded
- * by CHARACTER_LIMIT. Rows are halved until the whole table fits; if a single
- * row is still too large, its cell values are capped. `count` is always the
- * number of rows actually returned.
+ * Builds a compact response: structuredContent holds all returned rows within
+ * the character budget, while text is a single-line summary. Rows are halved
+ * until the payload fits; oversized cells of a single row are capped. `count`
+ * is always the number of rows actually returned.
  */
 export function buildQueryDataResponse(
   rows: Record<string, unknown>[],
   fields: string[],
-  rowLimitTruncated: boolean,
-  rowLimit: number
+  rowLimitTruncated: boolean
 ): QueryDataResponse {
   let emitted = rows;
   let sizeTrimmed = false;
@@ -62,7 +61,7 @@ export function buildQueryDataResponse(
 
   if (!fitsCharacterLimit(fields, emitted)) {
     const source = rows[0] as Record<string, unknown>;
-    let maxChars = Math.max(1, Math.floor(TABLE_CHARACTER_LIMIT / Math.max(1, fields.length)));
+    let maxChars = Math.max(1, Math.floor(STRUCTURED_CHARACTER_LIMIT / Math.max(1, fields.length)));
     emitted = [capCells(source, fields, maxChars)];
     while (!fitsCharacterLimit(fields, emitted) && maxChars > 1) {
       maxChars = Math.max(1, Math.floor(maxChars / 2));
@@ -71,22 +70,19 @@ export function buildQueryDataResponse(
     sizeTrimmed = true;
   }
 
-  let prefix: string;
-  if (rowLimitTruncated) {
-    prefix = `Query returned more than the ${rowLimit} row limit. Showing the first ${emitted.length}.\n\n`;
-  } else if (sizeTrimmed) {
-    prefix = `Query returned ${rows.length} row(s). Showing the first ${emitted.length} (response too large).\n\n`;
-  } else {
-    prefix = `Query returned ${rows.length} row(s):\n\n`;
-  }
+  const truncated = rowLimitTruncated || sizeTrimmed;
+  const text =
+    rows.length === emitted.length
+      ? `Query returned ${emitted.length} row(s)${truncated ? ' (truncated)' : ''}.`
+      : `Query returned ${rows.length} row(s); showing ${emitted.length} (truncated).`;
 
   return {
-    text: prefix + formatRowsAsTable(fields, emitted),
+    text,
     structuredContent: {
       rows: emitted,
       count: emitted.length,
       fields,
-      truncated: rowLimitTruncated || sizeTrimmed,
+      truncated,
     },
   };
 }
@@ -107,7 +103,7 @@ Args:
   - limit (number, optional): Max rows to return (default: 100, max: 1000).
 
 Returns:
-  Query results as rows with column headers.
+  Rows and metadata in structuredContent; text is a one-line summary.
 
 Example:
   - "SELECT * FROM users WHERE active = $1" with params [true]
@@ -176,7 +172,7 @@ Error Handling:
           };
         }
 
-        const output = buildQueryDataResponse(rows, fields, result.truncated, params.limit);
+        const output = buildQueryDataResponse(rows, fields, result.truncated);
 
         return {
           content: [{ type: 'text', text: output.text }],
@@ -197,12 +193,3 @@ Error Handling:
   );
 }
 
-function formatRowsAsTable(fields: string[], rows: Record<string, unknown>[]): string {
-  const lines: string[] = [];
-  lines.push(`| ${fields.join(' | ')} |`);
-  lines.push(`| ${fields.map(() => '---').join(' | ')} |`);
-  for (const row of rows) {
-    lines.push(`| ${fields.map((f) => String(row[f] ?? 'NULL')).join(' | ')} |`);
-  }
-  return lines.join('\n');
-}
