@@ -40,7 +40,7 @@ Error Handling:
           content: [
             {
               type: 'text',
-              text: `Found ${databases.length} database(s):\n\n${databases.map((d) => `- ${d}`).join('\n')}`,
+              text: `Found ${databases.length} database(s).`,
             },
           ],
           structuredContent: { databases },

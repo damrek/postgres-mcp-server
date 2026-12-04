@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { query } from '../db.js';
 import {
+  foldUnquotedIdentifier,
   columnsQuery,
   constraintsQuery,
   indexesQuery,
@@ -19,7 +20,7 @@ export function registerDescribeTable(server: McpServer): void {
       description: `Get the structure of a table including columns, constraints, and indexes.
 
 Args:
-  - table_name (string): Name of the table to describe.
+  - table_name (string): Name of the table to describe. Unquoted names fold to lowercase; double-quote mixed-case names.
   - schema (string, optional): Schema that contains the table (default: public). Unquoted names fold to lowercase; double-quote mixed-case names.
   - database (string, optional): Database name. If omitted, uses DB_NAME env var.
 
@@ -94,9 +95,10 @@ Error Handling:
           };
         }
 
-        const columnLookup = columnsQuery(params.table_name, schema);
-        const constraintLookup = constraintsQuery(params.table_name, schema);
-        const indexLookup = indexesQuery(params.table_name, schema);
+        const table = foldUnquotedIdentifier(params.table_name);
+        const columnLookup = columnsQuery(table, schema);
+        const constraintLookup = constraintsQuery(table, schema);
+        const indexLookup = indexesQuery(table, schema);
 
         const [columnsResult, constraintsResult, indexesResult] = await Promise.all([
           query(columnLookup.sql, columnLookup.params, params.database),
@@ -109,11 +111,11 @@ Error Handling:
             content: [
               {
                 type: 'text',
-                text: `No columns found for table '${schema}.${params.table_name}'. Table may not exist.`,
+                text: `No columns found for table '${schema}.${table}'. Table may not exist.`,
               },
             ],
             structuredContent: {
-              table: params.table_name,
+              table,
               schema,
               columns: [],
               constraints: [],
@@ -132,37 +134,12 @@ Error Handling:
         const constraints = mapConstraints(constraintsResult.rows);
         const indexes = mapIndexes(indexesResult.rows);
 
-        const lines = [`## Table: ${params.table_name}\n`];
-
-        lines.push('### Columns\n');
-        for (const col of columns) {
-          lines.push(`- **${col.name}**: ${col.type}${col.nullable ? ' (nullable)' : ' (not null)'}`);
-          if (col.default) lines.push(`  Default: ${col.default}`);
-        }
-
-        if (constraints.length > 0) {
-          lines.push('\n### Constraints\n');
-          for (const constraint of constraints) {
-            const columns = constraint.columns?.join(', ');
-            if (constraint.type === 'CHECK' || constraint.type === 'FOREIGN KEY') {
-              lines.push(`- **${constraint.type}** ${constraint.name}: ${constraint.definition ?? ''}`);
-            } else {
-              lines.push(`- **${constraint.type}** ${constraint.name}: (${columns})`);
-            }
-          }
-        }
-
-        if (indexes.length > 0) {
-          lines.push('\n### Indexes\n');
-          for (const index of indexes) {
-            lines.push(`- **${index.name}**: ${index.definition}`);
-          }
-        }
+        const summary = `Described ${schema}.${table}: ${columns.length} columns, ${constraints.length} constraints, ${indexes.length} indexes.`;
 
         return {
-          content: [{ type: 'text', text: lines.join('\n') }],
+          content: [{ type: 'text', text: summary }],
           structuredContent: {
-            table: params.table_name,
+            table,
             schema,
             columns,
             constraints,

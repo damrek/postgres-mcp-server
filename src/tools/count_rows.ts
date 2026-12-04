@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { query } from '../db.js';
-import { PUBLIC_SCHEMA } from '../catalog.js';
+import { foldUnquotedIdentifier, PUBLIC_SCHEMA } from '../catalog.js';
 import { checkTableName, checkWhereClause } from '../sql-guard.js';
 
 interface ResolvedTable {
@@ -11,12 +11,12 @@ interface ResolvedTable {
 
 function resolveTable(tableName: string): ResolvedTable {
   const parts = tableName.split('.');
-  // PostgreSQL folds unquoted identifiers to lowercase, and checkTableName
-  // rejects quoted names, so the catalog lookup must fold the same way.
+  // checkTableName rejects quoted names, so this folds unquoted identifiers
+  // the same way PostgreSQL does during parsing.
   if (parts.length === 2) {
-    return { schema: parts[0].toLowerCase(), table: parts[1].toLowerCase() };
+    return { schema: foldUnquotedIdentifier(parts[0]), table: foldUnquotedIdentifier(parts[1]) };
   }
-  return { schema: PUBLIC_SCHEMA, table: tableName.toLowerCase() };
+  return { schema: PUBLIC_SCHEMA, table: foldUnquotedIdentifier(tableName) };
 }
 
 export function registerCountRows(server: McpServer): void {
@@ -142,7 +142,7 @@ Error Handling:
             content: [
               {
                 type: 'text',
-                text: `Table '${schema}.${table}' has approximately ${estimate} row(s) (estimate).`,
+                text: `Table '${schema}.${table}' has ~${estimate} row(s) (estimate).`,
               },
             ],
             structuredContent: {
@@ -166,9 +166,7 @@ Error Handling:
           content: [
             {
               type: 'text',
-              text: params.where_clause
-                ? `Table '${params.table_name}' has ${count} row(s) matching: ${params.where_clause}`
-                : `Table '${params.table_name}' has ${count} row(s) total`,
+              text: `Table '${params.table_name}' has ${count} row(s).`,
             },
           ],
           structuredContent: {

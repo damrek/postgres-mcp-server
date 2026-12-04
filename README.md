@@ -1,6 +1,6 @@
 # postgres-mcp-server
 
-Read-only MCP server for PostgreSQL. It gives any [Model Context Protocol](https://modelcontextprotocol.io) client (Claude Desktop, Cursor, or another stdio client) seven tools to inspect schemas, run read-only queries, explain plans, count rows, and discover foreign keys. It works against a local database or through Cloud SQL Proxy. Use it for inspection and debugging, not for migrations or writes.
+Read-only MCP server for PostgreSQL, exposed over stdio to any [Model Context Protocol](https://modelcontextprotocol.io) client (Claude Desktop, Cursor, or another MCP client). Seven tools cover schema inspection, read-only queries, execution plans, row counts, and foreign keys. Use it for inspection and debugging, not migrations or writes.
 
 ## Quick start
 
@@ -11,28 +11,13 @@ npm ci
 npm run build
 ```
 
-1. Set the database environment variables (see [Configuration](#configuration)).
-2. Add the server to your MCP client (see [Connect a client](#connect-a-client)).
-3. Verify it with the [MCP Inspector](#manual-testing-with-mcp-inspector) or `npm test`.
+Requirements: Node.js 20.19+, 22.13+, or 24+ (see `engines` in `package.json`); PostgreSQL (tested against 16); TCP access to `DB_HOST`/`DB_PORT`.
 
-## Features
-
-- **Read-only by design** - Every query runs inside `BEGIN TRANSACTION READ ONLY` and passes a statement validator; writes, DDL, locking clauses, `SELECT INTO`, and stacked statements are rejected. See [Security](#security).
-- **Seven focused tools** - List databases and tables, describe structures, query data, explain plans, count rows, and discover foreign keys.
-- **Parameterized queries** - Pass values through `$1`, `$2` instead of interpolating them into SQL.
-- **Structured output** - Every tool publishes an `outputSchema` that matches the `structuredContent` it returns, so clients can validate results programmatically.
-- **Composite foreign keys** - Relationship discovery maps each source column to its exact target column, with schema-qualified output.
-- **Bounded query responses** - `postgres_query_data` applies row limits and 25K character trimming, and every statement is bounded by `DB_STATEMENT_TIMEOUT`.
-
-## Requirements
-
-- Node.js 20.19+, 22.13+, or 24+ (see `engines` in `package.json`).
-- A PostgreSQL instance accessible from this process (tested against PostgreSQL 16).
-- Network access from this process to `DB_HOST`/`DB_PORT`.
+1. Set the environment variables below.
+2. Add the server to your [MCP client](#connect-a-client).
+3. Verify with `npm test` or the [MCP Inspector](#manual-testing-with-mcp-inspector).
 
 ## Configuration
-
-### Environment variables
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -40,25 +25,15 @@ npm run build
 | `DB_PORT` | `5432` | PostgreSQL port |
 | `DB_USER` | `postgres` | Database user |
 | `DB_PASSWORD` | - | Password (optional) |
-| `DB_NAME` | - | Default database. When omitted, connections use the user's default database. |
+| `DB_NAME` | - | Default database; when omitted, connections use the user's default database |
 | `DB_STATEMENT_TIMEOUT` | `15000` | Per-statement timeout in integer milliseconds |
 | `DB_CONNECT_TIMEOUT` | `10000` | Connection timeout in integer milliseconds |
 
-### Cloud SQL Proxy
-
-The server only opens TCP connections to `DB_HOST`/`DB_PORT`. For Cloud SQL, start the proxy locally and point the server at it:
-
-```bash
-cloud-sql-proxy --port 5432 project:region:instance
-```
-
-Then use `DB_HOST=127.0.0.1` and `DB_PORT=5432`. The proxy owns authentication and TLS; the MCP server does not manage the proxy process.
+The server only opens TCP connections to `DB_HOST`/`DB_PORT`; authentication and TLS are handled by PostgreSQL or your own tunnel.
 
 ## Connect a client
 
-### Claude Desktop
-
-Add this to `claude_desktop_config.json`:
+**Claude Desktop** — add this to `claude_desktop_config.json`:
 
 ```json
 {
@@ -78,13 +53,9 @@ Add this to `claude_desktop_config.json`:
 }
 ```
 
-### Cursor
+**Cursor** — use the same `mcpServers` block in `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (global). Restart; a green dot next to the server name in **Settings > MCP** means the connection succeeded.
 
-Use the same `mcpServers` block in `.cursor/mcp.json` at the project root, or in `~/.cursor/mcp.json` for a global configuration. Restart Cursor; a green dot next to the server name in **Settings > MCP** means the connection succeeded.
-
-### Other MCP clients
-
-The server speaks MCP over stdio. Build it first, then run:
+**Other clients** — build first, then run:
 
 ```bash
 DB_HOST=localhost DB_USER=postgres node dist/index.js
@@ -102,58 +73,21 @@ DB_HOST=localhost DB_USER=postgres node dist/index.js
 | `postgres_count_rows` | Exact or estimated row counts | `table_name`, `where_clause`, `exact`, `database` |
 | `postgres_list_relationships` | Foreign keys and JOIN hints | `table_name`, `database` |
 
-All tools except `postgres_list_databases` accept an optional `database`; when omitted it uses `DB_NAME`, or the user's default database if `DB_NAME` is unset. Every tool publishes an `outputSchema` for its `structuredContent`.
+All tools except `postgres_list_databases` accept an optional `database` (defaults to `DB_NAME`, or the user's default database when unset). Every tool publishes an `outputSchema` matching its `structuredContent`. Text content is a one-line summary; full data is in `structuredContent`.
 
-### `postgres_list_databases`
+### Behavior notes
 
-Lists non-template databases on the instance.
-
-### `postgres_list_tables`
-
-Lists tables and views in the requested schema. `schema` defaults to `public`. Unquoted schema names fold to lowercase; double-quote mixed-case names (`"MySchema"`).
-
-### `postgres_describe_table`
-
-Returns columns, constraints (PRIMARY KEY, UNIQUE, CHECK, FOREIGN KEY with PostgreSQL definitions), and indexes. A missing table returns a non-error message with empty arrays instead of failing the request.
-
-### `postgres_query_data`
-
-Runs one read-only statement: `SELECT`, `WITH`, `TABLE`, `VALUES`, `SHOW`, or `EXPLAIN`. Use `params` for `$1`, `$2` values.
-
-Rows are read with a server-side cursor, so an existing `LIMIT` in the SQL is preserved and the SQL text is never rewritten. `limit` defaults to 100 and caps at 1000. The response reports `truncated: true` when rows were dropped by the row limit or by the 25K character trim.
-
-### `postgres_explain_query`
-
-Returns the execution plan as pretty-printed JSON in the text content and in `structuredContent.plan`. With `analyze: true` the statement actually runs, includes actual runtimes and buffer usage, stays inside a read-only transaction, and is bounded by `DB_STATEMENT_TIMEOUT`. Writes, DDL, `SELECT INTO`, locking clauses, and stacked statements are rejected by the same validator used by `postgres_query_data`.
-
-### `postgres_count_rows`
-
-Counts rows with an optional `where_clause` (without the `WHERE` keyword). `exact` defaults to `true` and runs `COUNT(*)`. With `exact: false` it returns PostgreSQL's `reltuples` estimate from `pg_class`, which is cheap on large tables but requires `ANALYZE` for accuracy; estimates apply to tables and partitioned tables, not views. `exact: false` does not support `where_clause`, and reports when no estimate is available.
-
-### `postgres_list_relationships`
-
-Discovers foreign keys across non-system schemas and suggests JOIN clauses. Composite foreign keys return one row per column pair, and every row includes source and target schemas. Filter with `table_name` (source or target) or `schema.table`.
-
-### Limits and behavior
-
-| Topic | Behavior |
-|-------|----------|
-| `postgres_query_data` rows | Default 100, maximum 1000; an existing SQL `LIMIT` still applies |
-| Response size | Rows are dropped when the JSON payload exceeds 25K characters and `truncated` is set |
-| Timeouts | `DB_STATEMENT_TIMEOUT` per statement (15s default) and `DB_CONNECT_TIMEOUT` (10s default) |
-| Schema names | Default `public`; unquoted names fold to lowercase, mixed-case names need double quotes |
-| Count estimates | Require `ANALYZE`; negative estimates are reported as unavailable |
-| Relationships | All non-system schemas; one row per foreign-key column pair |
+- `postgres_query_data` runs one read-only statement (`SELECT`, `WITH`, `TABLE`, `VALUES`, `SHOW`, `EXPLAIN`); pass values with `$1`, `$2`. A server-side cursor preserves the SQL text and any existing `LIMIT`. `limit` defaults to 100 and caps at 1000; the response is trimmed to 25K characters, and `truncated: true` reports dropped rows or oversized cells, with `count` matching the returned `rows`.
+- `postgres_explain_query` returns the JSON plan in `structuredContent.plan` (text is a one-line summary). `analyze: true` actually runs the statement with runtimes and buffer usage, still inside a read-only transaction and bounded by `DB_STATEMENT_TIMEOUT`.
+- `postgres_count_rows` takes a `where_clause` without `WHERE`. `exact: true` (default) runs `COUNT(*)`; `exact: false` reads `reltuples`, which is cheap but needs `ANALYZE`, supports no `where_clause`, and excludes views. Negative estimates are reported as unavailable.
+- `postgres_list_relationships` returns one row per composite foreign-key column pair across non-system schemas, with source and target schemas plus JOIN hints. Filter with `table_name` (source or target) or `schema.table`.
+- `postgres_list_tables` defaults to schema `public`. `postgres_describe_table` returns columns, constraints (PRIMARY KEY, UNIQUE, CHECK, FOREIGN KEY with definitions), and indexes; a missing table returns empty arrays with a non-error message. `postgres_list_databases` lists non-template databases.
+- Schema and table names: unquoted names fold to lowercase; double-quote mixed-case names (`"MySchema"`).
+- Timeouts: `DB_STATEMENT_TIMEOUT` per statement (15s default) and `DB_CONNECT_TIMEOUT` (10s default).
 
 ## Testing
 
-### Automated tests
-
-```bash
-npm test
-```
-
-Unit tests always run. Integration tests need a disposable PostgreSQL database and skip without it:
+Unit tests always run; integration tests need a disposable PostgreSQL database and skip without it:
 
 ```bash
 TEST_DB_HOST=127.0.0.1 \
@@ -164,7 +98,7 @@ TEST_DB_NAME=postgres \
 npm test
 ```
 
-### Manual testing with MCP Inspector
+Manual inspection with MCP Inspector:
 
 ```bash
 npx @modelcontextprotocol/inspector \
@@ -175,30 +109,17 @@ npx @modelcontextprotocol/inspector \
   node /path/to/postgres-mcp-server/dist/index.js
 ```
 
-This opens a web interface where you can call every tool interactively.
-
-## Development
-
-```bash
-npm run dev       # Start with hot reload
-npm run build     # Compile TypeScript
-npm run clean     # Remove dist
-npm run lint      # Run ESLint
-npm test          # Run unit and integration tests (integration skips without TEST_DB_*)
-npm run typecheck # Type-check source and tests
-```
+Development: `npm run dev` (hot reload), `npm run build`, `npm run clean`, `npm run lint`, `npm run typecheck`.
 
 ## Security
 
-Read-only access is enforced in layers, not only by inspecting SQL text:
+Read-only access is enforced in layers, not only by SQL inspection:
 
-- **Server-side read-only transactions** - Every query runs inside `BEGIN TRANSACTION READ ONLY`, so PostgreSQL rejects DML and DDL. One PostgreSQL quirk requires the validator: `EXPLAIN ANALYZE` of a DDL statement can still execute it, so `EXPLAIN` is only accepted when its target is a read-only query.
-- **Statement validation** - `postgres_query_data` and `postgres_explain_query` accept a single read-only statement and reject data-modifying CTEs, `EXPLAIN ANALYZE` writes, `SELECT INTO`, locking clauses, and stacked statements before execution.
-- **Query boundary check** - The database wrapper validates every statement again before it reaches a connection, so a tool that forgets to validate cannot bypass the statement rules.
-- **Identifier validation** - `postgres_count_rows` validates table names and rejects statement separators in `WHERE` clauses.
-- **Timeouts** - `statement_timeout` and connection timeouts keep a slow query from blocking the server.
-- **No network listener** - The server speaks MCP over stdio only; it does not open an HTTP port.
-- **Parameterized queries** - Pass values through `$1`, `$2` instead of interpolating them into SQL.
+- **Read-only transactions** — every query runs inside `BEGIN TRANSACTION READ ONLY`, so PostgreSQL rejects DML and DDL. `EXPLAIN ANALYZE` of a DDL statement can still execute it, so `EXPLAIN` is only accepted when its target is a read-only query.
+- **Statement validation** — `postgres_query_data` and `postgres_explain_query` accept one statement and reject writes, data-modifying CTEs, `EXPLAIN ANALYZE` writes, `SELECT INTO`, locking clauses, and stacked statements.
+- **Query boundary** — the database wrapper validates every statement again before it reaches a connection, so a tool that forgets to validate cannot bypass the rules.
+- **Identifiers and parameters** — `postgres_count_rows` validates table names and rejects statement separators in `WHERE`; values are passed through `$1`, `$2` instead of interpolation.
+- **Boundaries** — `statement_timeout` and connection timeouts bound slow queries; the server speaks MCP over stdio only and opens no HTTP port.
 
 For a hard guarantee, connect with a dedicated role that only has read privileges:
 
@@ -216,7 +137,7 @@ Repeat the `USAGE`/`SELECT` grants for every schema you want to expose.
 
 | Symptom | Likely cause | Fix |
 |---------|--------------|-----|
-| `ECONNREFUSED` | Database or proxy not listening | Start PostgreSQL/Cloud SQL Proxy and check `DB_HOST`/`DB_PORT` |
+| `ECONNREFUSED` | Database not listening | Start PostgreSQL and check `DB_HOST`/`DB_PORT` |
 | `password authentication failed` | Wrong credentials | Check `DB_USER`/`DB_PASSWORD` |
 | `permission denied for schema` or `table` | Role lacks grants | Grant `USAGE` on the schema and `SELECT` on the tables |
 | `Schema '<name>' does not exist` | Spelling or case mismatch | Use `public`, or double-quote a mixed-case schema |

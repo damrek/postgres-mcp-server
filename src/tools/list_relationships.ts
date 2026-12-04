@@ -15,7 +15,7 @@ Returns all foreign key constraints showing which columns in which tables refere
 Composite foreign keys are returned one row per column pair.
 
 Args:
-  - table_name (string, optional): Filter relationships for a specific table. Use table or schema.table.
+  - table_name (string, optional): Filter relationships for a specific table. Use table or schema.table. Unquoted names fold to lowercase; double-quote mixed-case names.
   - database (string, optional): Database name. If omitted, uses DB_NAME env var.
 
 Returns:
@@ -74,24 +74,8 @@ Example:
 
         const relationships = mapRelationships(result.rows);
 
-        const lines: string[] = [];
-        lines.push(`Found ${relationships.length} relationship(s):\n`);
-        for (const rel of relationships) {
-          lines.push(
-            `- **${rel.source_schema}.${rel.source_table}.${rel.source_column}** → **${rel.target_schema}.${rel.target_table}.${rel.target_column}** (${rel.constraint_name})`
-          );
-        }
-
-        lines.push(`\n---`);
-        lines.push(`To JOIN these tables, use:`);
-        for (const rel of relationships) {
-          lines.push(
-            `  JOIN ${rel.target_schema}.${rel.target_table} ON ${rel.source_schema}.${rel.source_table}.${rel.source_column} = ${rel.target_schema}.${rel.target_table}.${rel.target_column}`
-          );
-        }
-
         return {
-          content: [{ type: 'text', text: lines.join('\n') }],
+          content: [{ type: 'text', text: `Found ${relationships.length} foreign key relationship(s).` }],
           structuredContent: {
             relationships,
             count: relationships.length,

@@ -18,7 +18,7 @@ Args:
   - database (string, optional): Database name. If omitted, uses DB_NAME env var.
 
 Returns:
-  The execution plan as pretty-printed JSON, matching structuredContent.plan.
+  The execution plan in structuredContent.plan; text is a one-line summary.
 
 Example:
   - "Why is this SELECT slow?" -> sql="SELECT * FROM orders WHERE customer_id = 1"
@@ -74,7 +74,12 @@ Error Handling:
         const plan: unknown = result.rows[0]?.['QUERY PLAN'];
 
         return {
-          content: [{ type: 'text', text: JSON.stringify(plan, null, 2) ?? 'null' }],
+          content: [
+            {
+              type: 'text',
+              text: `Explain plan generated${params.analyze ? ' (analyze=true)' : ''}.`,
+            },
+          ],
           structuredContent: { plan, analyze: params.analyze },
         };
       } catch (error) {
