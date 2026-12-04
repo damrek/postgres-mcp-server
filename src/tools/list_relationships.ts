@@ -15,7 +15,7 @@ Returns all foreign key constraints showing which columns in which tables refere
 Composite foreign keys are returned one row per column pair.
 
 Args:
-  - table_name (string, optional): Filter relationships for a specific table. Use table or schema.table.
+  - table_name (string, optional): Filter relationships for a specific table. Use table or schema.table. Unquoted names fold to lowercase; double-quote mixed-case names.
   - database (string, optional): Database name. If omitted, uses DB_NAME env var.
 
 Returns:

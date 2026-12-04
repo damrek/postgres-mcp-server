@@ -3,6 +3,19 @@ import { query } from './db.js';
 
 export const PUBLIC_SCHEMA = 'public';
 
+/**
+ * Folds an identifier the way PostgreSQL parses it: unquoted names fold to
+ * lowercase, while double-quoted names keep their case. Doubled quotes inside
+ * a quoted name are unescaped.
+ */
+export function foldUnquotedIdentifier(identifier: string): string {
+  const value = identifier.trim();
+  if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+    return value.slice(1, -1).replace(/""/g, '"');
+  }
+  return value.toLowerCase();
+}
+
 export interface CatalogQuery {
   sql: string;
   params: unknown[];
@@ -118,12 +131,12 @@ export function relationshipsQuery(options: RelationshipQueryOptions = {}): Cata
   if (tableName) {
     const parts = tableName.split('.');
     if (parts.length === 2) {
-      params.push(parts[0], parts[1]);
+      params.push(foldUnquotedIdentifier(parts[0]), foldUnquotedIdentifier(parts[1]));
       conditions.push(
         '((source_ns.nspname = $1 AND source.relname = $2) OR (target_ns.nspname = $1 AND target.relname = $2))'
       );
     } else {
-      params.push(tableName);
+      params.push(foldUnquotedIdentifier(tableName));
       conditions.push('(source.relname = $1 OR target.relname = $1)');
     }
   }
