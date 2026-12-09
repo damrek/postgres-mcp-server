@@ -49,12 +49,12 @@ Error Handling:
         where_clause: z
           .string()
           .optional()
-          .describe("WHERE condition without the WHERE keyword (e.g., \"status = 'active'\")"),
+          .describe('WHERE condition without the WHERE keyword (e.g., "status = \'active\'")'),
         exact: z
           .boolean()
           .default(true)
           .describe(
-            'Use COUNT(*) when true (default); read the reltuples estimate when false (no where_clause)'
+            'Use COUNT(*) when true (default); read the reltuples estimate when false (no where_clause)',
           ),
         database: z
           .string()
@@ -113,14 +113,12 @@ Error Handling:
                 AND n.nspname = $2
                 AND c.relkind IN ('r', 'p')`,
             [table, schema],
-            params.database
+            params.database,
           );
 
           if (estimateLookup.rows.length === 0) {
             return {
-              content: [
-                { type: 'text', text: `Error: Table '${schema}.${table}' not found.` },
-              ],
+              content: [{ type: 'text', text: `Error: Table '${schema}.${table}' not found.` }],
               isError: true,
             };
           }
@@ -188,6 +186,6 @@ Error Handling:
           isError: true,
         };
       }
-    }
+    },
   );
 }

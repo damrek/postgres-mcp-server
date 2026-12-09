@@ -65,5 +65,8 @@ test('buildPoolConfig rejects unit-suffixed values and out-of-range ports', () =
 
 test('query() rejects non-read-only SQL before opening a connection', async () => {
   await assert.rejects(query('DELETE FROM users'), /Query rejected: Only read-only statements/);
-  await assert.rejects(query('SELECT 1; DELETE FROM users'), /Query rejected: Only a single statement/);
+  await assert.rejects(
+    query('SELECT 1; DELETE FROM users'),
+    /Query rejected: Only a single statement/,
+  );
 });

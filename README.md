@@ -19,15 +19,15 @@ Requirements: Node.js 20.19+, 22.13+, or 24+ (see `engines` in `package.json`); 
 
 ## Configuration
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `DB_HOST` | `localhost` | PostgreSQL host |
-| `DB_PORT` | `5432` | PostgreSQL port |
-| `DB_USER` | `postgres` | Database user |
-| `DB_PASSWORD` | - | Password (optional) |
-| `DB_NAME` | - | Default database; when omitted, connections use the user's default database |
-| `DB_STATEMENT_TIMEOUT` | `15000` | Per-statement timeout in integer milliseconds |
-| `DB_CONNECT_TIMEOUT` | `10000` | Connection timeout in integer milliseconds |
+| Variable               | Default     | Description                                                                 |
+| ---------------------- | ----------- | --------------------------------------------------------------------------- |
+| `DB_HOST`              | `localhost` | PostgreSQL host                                                             |
+| `DB_PORT`              | `5432`      | PostgreSQL port                                                             |
+| `DB_USER`              | `postgres`  | Database user                                                               |
+| `DB_PASSWORD`          | -           | Password (optional)                                                         |
+| `DB_NAME`              | -           | Default database; when omitted, connections use the user's default database |
+| `DB_STATEMENT_TIMEOUT` | `15000`     | Per-statement timeout in integer milliseconds                               |
+| `DB_CONNECT_TIMEOUT`   | `10000`     | Connection timeout in integer milliseconds                                  |
 
 The server only opens TCP connections to `DB_HOST`/`DB_PORT`; authentication and TLS are handled by PostgreSQL or your own tunnel.
 
@@ -63,15 +63,15 @@ DB_HOST=localhost DB_USER=postgres node dist/index.js
 
 ## Tools
 
-| Tool | Use it for | Main inputs |
-|------|------------|-------------|
-| `postgres_list_databases` | Discover databases | - |
-| `postgres_list_tables` | List tables and views in a schema | `schema`, `database` |
-| `postgres_describe_table` | Columns, constraints, and indexes | `table_name`, `schema`, `database` |
-| `postgres_query_data` | Run one read-only statement | `sql`, `params`, `limit`, `database` |
-| `postgres_explain_query` | Inspect a JSON execution plan | `sql`, `analyze`, `database` |
-| `postgres_count_rows` | Exact or estimated row counts | `table_name`, `where_clause`, `exact`, `database` |
-| `postgres_list_relationships` | Foreign keys and JOIN hints | `table_name`, `database` |
+| Tool                          | Use it for                        | Main inputs                                       |
+| ----------------------------- | --------------------------------- | ------------------------------------------------- |
+| `postgres_list_databases`     | Discover databases                | -                                                 |
+| `postgres_list_tables`        | List tables and views in a schema | `schema`, `database`                              |
+| `postgres_describe_table`     | Columns, constraints, and indexes | `table_name`, `schema`, `database`                |
+| `postgres_query_data`         | Run one read-only statement       | `sql`, `params`, `limit`, `database`              |
+| `postgres_explain_query`      | Inspect a JSON execution plan     | `sql`, `analyze`, `database`                      |
+| `postgres_count_rows`         | Exact or estimated row counts     | `table_name`, `where_clause`, `exact`, `database` |
+| `postgres_list_relationships` | Foreign keys and JOIN hints       | `table_name`, `database`                          |
 
 All tools except `postgres_list_databases` accept an optional `database` (defaults to `DB_NAME`, or the user's default database when unset). Every tool publishes an `outputSchema` matching its `structuredContent`. Text content is a one-line summary; full data is in `structuredContent`.
 
@@ -135,15 +135,15 @@ Repeat the `USAGE`/`SELECT` grants for every schema you want to expose.
 
 ## Troubleshooting
 
-| Symptom | Likely cause | Fix |
-|---------|--------------|-----|
-| `ECONNREFUSED` | Database not listening | Start PostgreSQL and check `DB_HOST`/`DB_PORT` |
-| `password authentication failed` | Wrong credentials | Check `DB_USER`/`DB_PASSWORD` |
-| `permission denied for schema` or `table` | Role lacks grants | Grant `USAGE` on the schema and `SELECT` on the tables |
-| `Schema '<name>' does not exist` | Spelling or case mismatch | Use `public`, or double-quote a mixed-case schema |
-| `canceling statement due to statement timeout` | Query exceeds 15s | Optimize the query or raise `DB_STATEMENT_TIMEOUT` |
-| `No columns found for table ...` | Wrong table or schema | Check the name with `postgres_list_tables` |
-| `Row count estimate is not available` | Table was never analyzed | Run `ANALYZE <table>` and retry |
+| Symptom                                        | Likely cause              | Fix                                                    |
+| ---------------------------------------------- | ------------------------- | ------------------------------------------------------ |
+| `ECONNREFUSED`                                 | Database not listening    | Start PostgreSQL and check `DB_HOST`/`DB_PORT`         |
+| `password authentication failed`               | Wrong credentials         | Check `DB_USER`/`DB_PASSWORD`                          |
+| `permission denied for schema` or `table`      | Role lacks grants         | Grant `USAGE` on the schema and `SELECT` on the tables |
+| `Schema '<name>' does not exist`               | Spelling or case mismatch | Use `public`, or double-quote a mixed-case schema      |
+| `canceling statement due to statement timeout` | Query exceeds 15s         | Optimize the query or raise `DB_STATEMENT_TIMEOUT`     |
+| `No columns found for table ...`               | Wrong table or schema     | Check the name with `postgres_list_tables`             |
+| `Row count estimate is not available`          | Table was never analyzed  | Run `ANALYZE <table>` and retry                        |
 
 ## License
 

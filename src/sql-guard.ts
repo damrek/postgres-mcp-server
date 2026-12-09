@@ -176,7 +176,7 @@ function analyseStatement(statement: string): AnalysedStatement | null {
   }
 
   const explained = consumeBareExplainOptions(
-    skipOptionsClause(statement.replace(/^\s*EXPLAIN\b/i, ''))
+    skipOptionsClause(statement.replace(/^\s*EXPLAIN\b/i, '')),
   ).trim();
   const explainedKeyword = firstWord(explained);
   if (!explainedKeyword || !EXPLAINABLE_KEYWORDS.has(explainedKeyword)) {
@@ -225,11 +225,17 @@ export function checkReadOnlySql(sql: string): ValidationResult {
   }
 
   if (analysed.keyword === 'WITH' && WRITE_KEYWORDS.test(analysed.text)) {
-    return { valid: false, reason: 'Data-modifying statements are not allowed, including inside CTEs.' };
+    return {
+      valid: false,
+      reason: 'Data-modifying statements are not allowed, including inside CTEs.',
+    };
   }
 
   if (LOCKING_CLAUSE.test(analysed.text)) {
-    return { valid: false, reason: 'Locking clauses (FOR UPDATE/SHARE) are not allowed in read-only queries.' };
+    return {
+      valid: false,
+      reason: 'Locking clauses (FOR UPDATE/SHARE) are not allowed in read-only queries.',
+    };
   }
 
   return { valid: true };
@@ -238,7 +244,10 @@ export function checkReadOnlySql(sql: string): ValidationResult {
 export function checkTableName(tableName: string): ValidationResult {
   const parts = tableName.split('.');
   if (parts.length > 2) {
-    return { valid: false, reason: `Invalid table name '${tableName}'. Use table or schema.table.` };
+    return {
+      valid: false,
+      reason: `Invalid table name '${tableName}'. Use table or schema.table.`,
+    };
   }
   for (const part of parts) {
     if (!IDENTIFIER_PART.test(part)) {
@@ -254,13 +263,19 @@ export function checkTableName(tableName: string): ValidationResult {
 export function checkWhereClause(whereClause: string): ValidationResult {
   const stripped = stripLiteralsAndComments(whereClause);
   if (stripped === null) {
-    return { valid: false, reason: 'WHERE clause contains an unterminated string, identifier, or comment.' };
+    return {
+      valid: false,
+      reason: 'WHERE clause contains an unterminated string, identifier, or comment.',
+    };
   }
   if (!stripped.trim()) {
     return { valid: false, reason: 'WHERE clause is empty.' };
   }
   if (stripped.includes(';')) {
-    return { valid: false, reason: 'WHERE clause must be a single expression without statement separators.' };
+    return {
+      valid: false,
+      reason: 'WHERE clause must be a single expression without statement separators.',
+    };
   }
   return { valid: true };
 }

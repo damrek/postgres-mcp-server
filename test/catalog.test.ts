@@ -12,5 +12,8 @@ test('folds unquoted identifiers and preserves quoted ones', () => {
 test('relationship filters use the same identifier rules', () => {
   assert.deepEqual(relationshipsQuery({ tableName: 'Orders' }).params, ['orders']);
   assert.deepEqual(relationshipsQuery({ tableName: 'sales.Orders' }).params, ['sales', 'orders']);
-  assert.deepEqual(relationshipsQuery({ tableName: '"Sales"."Orders"' }).params, ['Sales', 'Orders']);
+  assert.deepEqual(relationshipsQuery({ tableName: '"Sales"."Orders"' }).params, [
+    'Sales',
+    'Orders',
+  ]);
 });

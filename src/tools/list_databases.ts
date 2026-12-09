@@ -32,7 +32,7 @@ Error Handling:
     async () => {
       try {
         const result = await query(
-          "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname"
+          'SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname',
         );
         const databases = result.rows.map((r) => r.datname as string);
 
@@ -56,6 +56,6 @@ Error Handling:
           isError: true,
         };
       }
-    }
+    },
   );
 }

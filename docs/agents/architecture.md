@@ -4,14 +4,14 @@ Read-only is enforced in three layers: SQL guard + read-only transaction + reval
 
 ## Layout
 
-| Path | Responsibility |
-|---|---|
-| `src/index.ts` | Creates the `McpServer` and registers every tool |
-| `src/tools/*.ts` | One MCP tool per file: Zod input/output schemas plus annotations |
-| `src/db.ts` | Pooled connections, `query()`, `queryLimited()`, timeouts |
-| `src/sql-guard.ts` | Validates SQL read-only-ness |
-| `src/catalog.ts` | `pg_catalog` / `information_schema` queries and identifier folding |
-| `src/constants.ts` | Limits and defaults |
+| Path               | Responsibility                                                     |
+| ------------------ | ------------------------------------------------------------------ |
+| `src/index.ts`     | Creates the `McpServer` and registers every tool                   |
+| `src/tools/*.ts`   | One MCP tool per file: Zod input/output schemas plus annotations   |
+| `src/db.ts`        | Pooled connections, `query()`, `queryLimited()`, timeouts          |
+| `src/sql-guard.ts` | Validates SQL read-only-ness                                       |
+| `src/catalog.ts`   | `pg_catalog` / `information_schema` queries and identifier folding |
+| `src/constants.ts` | Limits and defaults                                                |
 
 ## Invariants (do not break)
 

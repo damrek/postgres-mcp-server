@@ -14,18 +14,22 @@ integrationTest('cursor row limit preserves order and metadata', async () => {
     await admin.query('DROP TABLE IF EXISTS limit_rows');
     await admin.query('CREATE TABLE limit_rows (id int PRIMARY KEY, label text)');
     await admin.query(
-      "INSERT INTO limit_rows (id, label) VALUES (3, 'c'), (1, 'a'), (2, 'b'), (4, 'd'), (5, 'e')"
+      "INSERT INTO limit_rows (id, label) VALUES (3, 'c'), (1, 'a'), (2, 'b'), (4, 'd'), (5, 'e')",
     );
 
-    const limited = await queryLimited('SELECT id, label FROM limit_rows ORDER BY id', undefined, 2);
+    const limited = await queryLimited(
+      'SELECT id, label FROM limit_rows ORDER BY id',
+      undefined,
+      2,
+    );
     assert.equal(limited.rows.length, 2);
     assert.deepEqual(
       limited.rows.map((row) => row.id),
-      [1, 2]
+      [1, 2],
     );
     assert.deepEqual(
       limited.fields.map((field) => field.name),
-      ['id', 'label']
+      ['id', 'label'],
     );
     assert.equal(limited.truncated, true);
 
@@ -50,7 +54,7 @@ integrationTest('cursor row limit preserves order and metadata', async () => {
     assert.equal(empty.rows.length, 0);
     assert.deepEqual(
       empty.fields.map((field) => field.name),
-      ['id']
+      ['id'],
     );
     assert.equal(empty.truncated, false);
   } finally {

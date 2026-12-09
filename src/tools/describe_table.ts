@@ -44,7 +44,7 @@ Error Handling:
           .min(1)
           .default(PUBLIC_SCHEMA)
           .describe(
-            'Schema that contains the table (default: public; unquoted names fold to lowercase, double-quote mixed-case names)'
+            'Schema that contains the table (default: public; unquoted names fold to lowercase, double-quote mixed-case names)',
           ),
         database: z
           .string()
@@ -60,7 +60,7 @@ Error Handling:
             type: z.string(),
             nullable: z.boolean(),
             default: z.string().nullable(),
-          })
+          }),
         ),
         constraints: z.array(
           z.object({
@@ -69,13 +69,13 @@ Error Handling:
             columns: z.array(z.string()).optional(),
             check_clause: z.string().optional(),
             definition: z.string().optional(),
-          })
+          }),
         ),
         indexes: z.array(
           z.object({
             name: z.string(),
             definition: z.string(),
-          })
+          }),
         ),
       },
       annotations: {
@@ -157,6 +157,6 @@ Error Handling:
           isError: true,
         };
       }
-    }
+    },
   );
 }

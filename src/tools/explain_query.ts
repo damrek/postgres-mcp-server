@@ -32,7 +32,9 @@ Error Handling:
         analyze: z
           .boolean()
           .default(false)
-          .describe('Execute the statement with EXPLAIN ANALYZE to report actual runtimes and buffers'),
+          .describe(
+            'Execute the statement with EXPLAIN ANALYZE to report actual runtimes and buffers',
+          ),
         database: z
           .string()
           .optional()
@@ -93,6 +95,6 @@ Error Handling:
           isError: true,
         };
       }
-    }
+    },
   );
 }

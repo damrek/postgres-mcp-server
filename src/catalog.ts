@@ -30,7 +30,7 @@ export async function resolveSchemaName(schema: string, database?: string): Prom
   const result = await query(
     'SELECT nspname FROM pg_namespace WHERE oid = to_regnamespace($1)',
     [schema],
-    database
+    database,
   );
   return (result.rows[0]?.nspname as string | undefined) ?? null;
 }
@@ -133,7 +133,7 @@ export function relationshipsQuery(options: RelationshipQueryOptions = {}): Cata
     if (parts.length === 2) {
       params.push(foldUnquotedIdentifier(parts[0]), foldUnquotedIdentifier(parts[1]));
       conditions.push(
-        '((source_ns.nspname = $1 AND source.relname = $2) OR (target_ns.nspname = $1 AND target.relname = $2))'
+        '((source_ns.nspname = $1 AND source.relname = $2) OR (target_ns.nspname = $1 AND target.relname = $2))',
       );
     } else {
       params.push(foldUnquotedIdentifier(tableName));

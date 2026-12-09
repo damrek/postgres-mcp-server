@@ -35,7 +35,7 @@ test('drops rows until structuredContent fits the character limit', () => {
 
   assert.ok(
     JSON.stringify(output.structuredContent).length <= CHARACTER_LIMIT,
-    `payload length was ${JSON.stringify(output.structuredContent).length}`
+    `payload length was ${JSON.stringify(output.structuredContent).length}`,
   );
   assert.ok(output.structuredContent.rows.length > 0);
   assert.ok(output.structuredContent.rows.length < rows.length);
@@ -46,11 +46,15 @@ test('drops rows until structuredContent fits the character limit', () => {
 });
 
 test('caps cells of a single oversized row so structuredContent fits', () => {
-  const output = buildQueryDataResponse([{ id: 1, body: 'x'.repeat(50000) }], ['id', 'body'], false);
+  const output = buildQueryDataResponse(
+    [{ id: 1, body: 'x'.repeat(50000) }],
+    ['id', 'body'],
+    false,
+  );
 
   assert.ok(
     JSON.stringify(output.structuredContent).length <= CHARACTER_LIMIT,
-    `payload length was ${JSON.stringify(output.structuredContent).length}`
+    `payload length was ${JSON.stringify(output.structuredContent).length}`,
   );
   assert.equal(output.structuredContent.rows.length, 1);
   assert.equal(output.structuredContent.count, 1);
