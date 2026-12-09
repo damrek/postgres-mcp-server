@@ -88,7 +88,12 @@ test('rejects locking selects', () => {
 });
 
 test('rejects unterminated literals and comments', () => {
-  const queries = ["SELECT 'unterminated", 'SELECT 1 /* unterminated', 'SELECT "unterminated', 'SELECT $tag$unterminated'];
+  const queries = [
+    "SELECT 'unterminated",
+    'SELECT 1 /* unterminated',
+    'SELECT "unterminated',
+    'SELECT $tag$unterminated',
+  ];
   for (const sql of queries) {
     assert.equal(checkReadOnlySql(sql).valid, false, sql);
   }
@@ -98,7 +103,16 @@ test('validates table names', () => {
   assert.equal(checkTableName('users').valid, true);
   assert.equal(checkTableName('public.users').valid, true);
   assert.equal(checkTableName('audit_log').valid, true);
-  const invalidNames = ['', 'users; DROP TABLE x', 'public.users.extra', '1users', 'users)', ' users', 'users--', 'users"'];
+  const invalidNames = [
+    '',
+    'users; DROP TABLE x',
+    'public.users.extra',
+    '1users',
+    'users)',
+    ' users',
+    'users--',
+    'users"',
+  ];
   for (const name of invalidNames) {
     assert.equal(checkTableName(name).valid, false, name);
   }
@@ -110,7 +124,12 @@ test('validates where clauses', () => {
   assert.equal(checkWhereClause("name = E'It\\'s; x'").valid, true);
   assert.equal(checkWhereClause("created_at > now() - interval '1 day'").valid, true);
   assert.equal(checkWhereClause('1=1 -- trailing comment').valid, true);
-  const invalidClauses = ['', '1=1; DELETE FROM users', "name = 'x'; SET default_transaction_read_only = off", '1=1; DROP TABLE users'];
+  const invalidClauses = [
+    '',
+    '1=1; DELETE FROM users',
+    "name = 'x'; SET default_transaction_read_only = off",
+    '1=1; DROP TABLE users',
+  ];
   for (const clause of invalidClauses) {
     assert.equal(checkWhereClause(clause).valid, false, clause);
   }

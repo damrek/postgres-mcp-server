@@ -62,12 +62,10 @@ integrationTest('postgres_count_rows supports exact and estimated counts', async
 
   try {
     await admin.query('DROP SCHEMA IF EXISTS phase4_count_schema CASCADE');
-    await admin.query(
-      'DROP TABLE IF EXISTS phase4_count_probe, phase4_count_unanalyzed CASCADE'
-    );
+    await admin.query('DROP TABLE IF EXISTS phase4_count_probe, phase4_count_unanalyzed CASCADE');
     await admin.query('CREATE TABLE phase4_count_probe (id int PRIMARY KEY, status text)');
     await admin.query(
-      "INSERT INTO phase4_count_probe (id, status) VALUES (1, 'active'), (2, 'active'), (3, 'inactive')"
+      "INSERT INTO phase4_count_probe (id, status) VALUES (1, 'active'), (2, 'active'), (3, 'inactive')",
     );
     await admin.query('ANALYZE phase4_count_probe');
 
@@ -106,10 +104,7 @@ integrationTest('postgres_count_rows supports exact and estimated counts', async
       estimated: true,
       where_clause: null,
     });
-    assert.equal(
-      textOf(estimate),
-      "Table 'public.phase4_count_probe' has ~3 row(s) (estimate)."
-    );
+    assert.equal(textOf(estimate), "Table 'public.phase4_count_probe' has ~3 row(s) (estimate).");
 
     await admin.query('CREATE SCHEMA phase4_count_schema');
     await admin.query('CREATE TABLE phase4_count_schema.phase4_count_probe (id int)');
@@ -126,7 +121,7 @@ integrationTest('postgres_count_rows supports exact and estimated counts', async
     assert.equal(qualifiedContent?.count, 2);
     assert.equal(
       textOf(qualified),
-      "Table 'phase4_count_schema.phase4_count_probe' has ~2 row(s) (estimate)."
+      "Table 'phase4_count_schema.phase4_count_probe' has ~2 row(s) (estimate).",
     );
 
     const unsupported = await tools.client.callTool({
@@ -168,13 +163,11 @@ integrationTest('postgres_count_rows supports exact and estimated counts', async
     assert.equal(negative.isError, true);
     assert.equal(
       textOf(negative),
-      "Row count estimate is not available for 'public.phase4_count_unanalyzed'. Run ANALYZE and retry."
+      "Row count estimate is not available for 'public.phase4_count_unanalyzed'. Run ANALYZE and retry.",
     );
   } finally {
     await admin.query('DROP SCHEMA IF EXISTS phase4_count_schema CASCADE');
-    await admin.query(
-      'DROP TABLE IF EXISTS phase4_count_probe, phase4_count_unanalyzed CASCADE'
-    );
+    await admin.query('DROP TABLE IF EXISTS phase4_count_probe, phase4_count_unanalyzed CASCADE');
     await admin.end();
     await tools.close();
     await closeAll();

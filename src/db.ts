@@ -101,7 +101,7 @@ export interface LimitedQueryResult extends QueryResult {
 
 function readCursor(
   cursor: Cursor,
-  count: number
+  count: number,
 ): Promise<{ rows: pg.QueryResultRow[]; fields: pg.FieldDef[] }> {
   return new Promise((resolve, reject) => {
     cursor.read(count, (error, rows, result) => {
@@ -114,7 +114,11 @@ function readCursor(
   });
 }
 
-export async function query(sql: string, params?: unknown[], database?: string): Promise<QueryResult> {
+export async function query(
+  sql: string,
+  params?: unknown[],
+  database?: string,
+): Promise<QueryResult> {
   const validation = checkReadOnlySql(sql);
   if (!validation.valid) {
     throw new Error(`Query rejected: ${validation.reason}`);
@@ -155,7 +159,7 @@ export async function queryLimited(
   sql: string,
   params: unknown[] | undefined,
   limit: number,
-  database?: string
+  database?: string,
 ): Promise<LimitedQueryResult> {
   const validation = checkReadOnlySql(sql);
   if (!validation.valid) {

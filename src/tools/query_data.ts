@@ -27,7 +27,7 @@ function fitsCharacterLimit(fields: string[], rows: Record<string, unknown>[]): 
 function capCells(
   row: Record<string, unknown>,
   fields: string[],
-  maxChars: number
+  maxChars: number,
 ): Record<string, unknown> {
   const capped: Record<string, unknown> = { ...row };
   for (const field of fields) {
@@ -49,7 +49,7 @@ function capCells(
 export function buildQueryDataResponse(
   rows: Record<string, unknown>[],
   fields: string[],
-  rowLimitTruncated: boolean
+  rowLimitTruncated: boolean,
 ): QueryDataResponse {
   let emitted = rows;
   let sizeTrimmed = false;
@@ -113,10 +113,7 @@ Error Handling:
   - Rejects non-read-only queries and statement stacking
   - Returns error for syntax errors or invalid tables`,
       inputSchema: {
-        sql: z
-          .string()
-          .min(1)
-          .describe('SELECT query to execute (use $1, $2 for parameters)'),
+        sql: z.string().min(1).describe('SELECT query to execute (use $1, $2 for parameters)'),
         params: z
           .array(z.union([z.string(), z.number(), z.boolean()]))
           .optional()
@@ -189,7 +186,6 @@ Error Handling:
           isError: true,
         };
       }
-    }
+    },
   );
 }
-

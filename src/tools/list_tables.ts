@@ -30,7 +30,7 @@ Error Handling:
           .min(1)
           .default(PUBLIC_SCHEMA)
           .describe(
-            'Schema to list tables from (default: public; unquoted names fold to lowercase, double-quote mixed-case names)'
+            'Schema to list tables from (default: public; unquoted names fold to lowercase, double-quote mixed-case names)',
           ),
         database: z
           .string()
@@ -62,7 +62,7 @@ Error Handling:
         const result = await query(
           'SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY table_name',
           [schema],
-          params.database
+          params.database,
         );
         const tables = result.rows.map((r) => r.table_name as string);
 
@@ -90,6 +90,6 @@ Error Handling:
           isError: true,
         };
       }
-    }
+    },
   );
 }

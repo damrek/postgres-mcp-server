@@ -78,13 +78,14 @@ async function listRegisteredTools(): Promise<ToolListing[]> {
 
 test('serves all seven tools with object output schemas', async () => {
   const tools = await listRegisteredTools();
-  assert.deepEqual(
-    tools.map((tool) => tool.name).sort(),
-    [...TOOL_NAMES].sort()
-  );
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), [...TOOL_NAMES].sort());
 
   for (const tool of tools) {
-    assert.equal(tool.outputSchema?.type, 'object', `${tool.name} must expose an object outputSchema`);
+    assert.equal(
+      tool.outputSchema?.type,
+      'object',
+      `${tool.name} must expose an object outputSchema`,
+    );
     assert.ok(tool.outputSchema?.properties, `${tool.name} outputSchema must declare properties`);
   }
 });
@@ -98,18 +99,18 @@ test('output schemas require the fields each tool returns', async () => {
     assert.deepEqual(
       [...(tool.outputSchema?.required ?? [])].sort(),
       [...expected].sort(),
-      `${tool.name} required output fields`
+      `${tool.name} required output fields`,
     );
   }
 
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   assert.deepEqual(
     Object.keys(byName.get('postgres_list_tables')?.outputSchema?.properties ?? {}).sort(),
-    ['database', 'schema', 'tables']
+    ['database', 'schema', 'tables'],
   );
   assert.deepEqual(
     Object.keys(byName.get('postgres_list_relationships')?.outputSchema?.properties ?? {}).sort(),
-    ['count', 'database', 'relationships']
+    ['count', 'database', 'relationships'],
   );
 });
 

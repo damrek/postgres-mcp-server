@@ -10,6 +10,8 @@ npm run dev        # tsx watch src/index.ts
 npm run build      # tsc -> dist/
 npm run clean
 npm run lint
+npm run fmt        # oxfmt, writes in place
+npm run fmt:check  # oxfmt --check
 npm run typecheck  # tsc -p tsconfig.test.json (includes tests)
 npm test           # tsx --test over a fixed list in package.json
 ```
@@ -26,5 +28,5 @@ Verify with `npm run lint && npm run typecheck && npm test`. No CI workflow is c
 
 - [Architecture and invariants](docs/agents/architecture.md) — layout, read-only layers, cursors, identifier folding
 - [Testing](docs/agents/testing.md) — unit vs integration, `TEST_DB_*`, registering a new test file
-- [TypeScript and ESM](docs/agents/typescript-esm.md) — Node16 imports, strict mode, ESLint `_` convention
+- [TypeScript and ESM](docs/agents/typescript-esm.md) — Node16 imports, strict mode, oxlint `_` convention
 - [Configuration](docs/agents/configuration.md) — `DB_*` env vars, timeouts, no `.env` loader

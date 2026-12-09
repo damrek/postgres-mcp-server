@@ -45,7 +45,7 @@ Example:
             target_schema: z.string(),
             target_table: z.string(),
             target_column: z.string(),
-          })
+          }),
         ),
         count: z.number(),
         database: z.string().optional(),
@@ -75,7 +75,9 @@ Example:
         const relationships = mapRelationships(result.rows);
 
         return {
-          content: [{ type: 'text', text: `Found ${relationships.length} foreign key relationship(s).` }],
+          content: [
+            { type: 'text', text: `Found ${relationships.length} foreign key relationship(s).` },
+          ],
           structuredContent: {
             relationships,
             count: relationships.length,
@@ -93,6 +95,6 @@ Example:
           isError: true,
         };
       }
-    }
+    },
   );
 }

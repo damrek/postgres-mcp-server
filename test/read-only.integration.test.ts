@@ -18,11 +18,11 @@ integrationTest('read-only boundary rejects writes and keeps data intact', async
     await assert.rejects(query('DELETE FROM probe_rows'), /read-only transaction|Query rejected/);
     await assert.rejects(
       query('EXPLAIN ANALYZE CREATE TABLE probe_ctas AS SELECT * FROM probe_rows'),
-      /Query rejected/
+      /Query rejected/,
     );
     await assert.rejects(
       query('SET default_transaction_read_only = off; COMMIT; DELETE FROM probe_rows'),
-      /Query rejected/
+      /Query rejected/,
     );
     await assert.rejects(query('SELECT * INTO probe_into FROM probe_rows'), /Query rejected/);
 
@@ -33,7 +33,7 @@ integrationTest('read-only boundary rejects writes and keeps data intact', async
     assert.ok(explained.rows.length > 0);
 
     const created = await query(
-      "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('probe_ctas', 'probe_into')"
+      "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('probe_ctas', 'probe_into')",
     );
     assert.equal(created.rows.length, 0);
   } finally {
