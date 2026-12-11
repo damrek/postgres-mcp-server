@@ -117,6 +117,21 @@ test('readCursorLimited retains a single oversized first row', async () => {
   assert.equal(result.truncated, true);
 });
 
+test('readCursorLimited retains rows exactly at the budget boundary', async () => {
+  const overhead = JSON.stringify({
+    rows: [],
+    count: 0,
+    fields: ['body'],
+    truncated: false,
+  }).length;
+  const row = { body: 'x'.repeat(10) };
+  const budget = overhead + JSON.stringify(row).length * 2;
+  const result = await readCursorLimited(fakeCursor([row, row, row]), 100, budget);
+
+  assert.equal(result.rows.length, 2);
+  assert.equal(result.truncated, true);
+});
+
 test('readCursorLimited still detects row-limit truncation', async () => {
   const rows = Array.from({ length: 5 }, (_, index) => ({ body: String(index) }));
   const result = await readCursorLimited(fakeCursor(rows), 2, 100000);
@@ -128,6 +143,8 @@ test('readCursorLimited still detects row-limit truncation', async () => {
 test('poolKeyFor separates the default pool from an explicit "__default__" database', () => {
   assert.equal(poolKeyFor(undefined, undefined), '__default__');
   assert.equal(poolKeyFor('__default__', undefined), 'db:__default__');
+  assert.notEqual(poolKeyFor('db:x', undefined), poolKeyFor('x', undefined));
+  assert.equal(poolKeyFor('', 'postgres'), 'db:postgres');
   assert.equal(poolKeyFor(undefined, 'postgres'), 'db:postgres');
   assert.equal(poolKeyFor('postgres', 'postgres'), 'db:postgres');
   assert.equal(poolKeyFor('other', 'postgres'), 'db:other');

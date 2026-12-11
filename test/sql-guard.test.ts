@@ -76,6 +76,9 @@ test('rejects data-modifying CTEs and EXPLAIN ANALYZE writes', () => {
     'SELECT * FROM users WHERE id IN (WITH d AS (DELETE FROM users RETURNING id) SELECT id FROM d)',
     'SELECT * FROM users WHERE EXISTS (WITH d AS (UPDATE users SET name = $1 RETURNING *) SELECT 1 FROM d)',
     'EXPLAIN ANALYZE SELECT * FROM (WITH d AS (DELETE FROM users RETURNING *) SELECT * FROM d) s',
+    'SELECT CASE WHEN EXISTS (WITH d AS (DELETE FROM users RETURNING *) SELECT 1 FROM d) THEN 1 END FROM users',
+    'SELECT * FROM users JOIN (WITH d AS (UPDATE users SET name = $1 RETURNING *) SELECT * FROM d) s ON true',
+    'EXPLAIN SELECT * FROM (WITH d AS (DELETE FROM users RETURNING *) SELECT * FROM d) s',
   ];
   for (const sql of queries) {
     assert.equal(checkReadOnlySql(sql).valid, false, sql);

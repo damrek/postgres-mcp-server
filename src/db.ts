@@ -72,6 +72,9 @@ export function buildPoolConfig(env: NodeJS.ProcessEnv = process.env): PoolConfi
 const pools = new Map<string, pg.Pool>();
 // Pool keys whose role privilege check already passed (or was explicitly allowed).
 const checkedPools = new Set<string>();
+// In-flight role checks, so concurrent first queries on one pool share a
+// single check (and a single warning) instead of racing the checked set.
+const pendingRoleChecks = new Map<string, Promise<void>>();
 
 /**
  * Cache key for a per-database pool. Explicit names are prefixed so a real
@@ -131,17 +134,30 @@ export const PRIVILEGED_ROLE_NAMES: readonly string[] = [
   'pg_read_all_stats',
 ];
 
+// Membership is resolved transitively: a login role granted an intermediate
+// inheriting role that itself holds a sensitive role is a member of the
+// sensitive role. UNION (not UNION ALL) keeps the recursion finite even if
+// the membership graph contains a cycle. This intentionally over-denies
+// grants made WITH INHERIT FALSE, which is the safe direction here.
 const ROLE_PRIVILEGE_SQL = `
   SELECT current_user::text AS role,
     EXISTS (
       SELECT 1 FROM pg_roles WHERE rolname = current_user AND rolsuper
     ) OR EXISTS (
+      WITH RECURSIVE inherited(roleid) AS (
+        SELECT membership.roleid
+          FROM pg_auth_members membership
+          JOIN pg_roles member ON member.oid = membership.member
+         WHERE member.rolname = current_user
+        UNION
+        SELECT membership.roleid
+          FROM pg_auth_members membership
+          JOIN inherited ON inherited.roleid = membership.member
+      )
       SELECT 1
-        FROM pg_auth_members membership
-        JOIN pg_roles member ON member.oid = membership.member
-        JOIN pg_roles granted ON granted.oid = membership.roleid
-       WHERE member.rolname = current_user
-         AND granted.rolname IN (${PRIVILEGED_ROLE_NAMES.map((name) => `'${name}'`).join(', ')})
+        FROM inherited
+        JOIN pg_roles granted ON granted.oid = inherited.roleid
+       WHERE granted.rolname IN (${PRIVILEGED_ROLE_NAMES.map((name) => `'${name}'`).join(', ')})
     ) AS privileged`;
 
 export function allowPrivilegedRole(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -173,21 +189,35 @@ async function ensureRoleAllowed(client: pg.PoolClient, poolKey: string): Promis
     return;
   }
 
-  const result = await client.query(ROLE_PRIVILEGE_SQL);
-  const row = result.rows[0] as { role?: unknown; privileged?: unknown } | undefined;
-  const info: RolePrivilegeInfo = {
-    role: typeof row?.role === 'string' ? row.role : '',
-    privileged: row?.privileged === true,
-  };
+  const pending = pendingRoleChecks.get(poolKey);
+  if (pending) {
+    return pending;
+  }
 
-  assertNonPrivilegedRole(info);
-  checkedPools.add(poolKey);
+  const check = (async (): Promise<void> => {
+    const result = await client.query(ROLE_PRIVILEGE_SQL);
+    const row = result.rows[0] as { role?: unknown; privileged?: unknown } | undefined;
+    const info: RolePrivilegeInfo = {
+      role: typeof row?.role === 'string' ? row.role : '',
+      privileged: row?.privileged === true,
+    };
 
-  if (info.privileged) {
-    console.error(
-      `Warning: PostgreSQL role '${info.role}' is privileged and is allowed only ` +
-        'because DB_ALLOW_PRIVILEGED_ROLE=true. Use a dedicated read-only role elsewhere.',
-    );
+    assertNonPrivilegedRole(info);
+    checkedPools.add(poolKey);
+
+    if (info.privileged) {
+      console.error(
+        `Warning: PostgreSQL role '${info.role}' is privileged and is allowed only ` +
+          'because DB_ALLOW_PRIVILEGED_ROLE=true. Use a dedicated read-only role elsewhere.',
+      );
+    }
+  })();
+
+  pendingRoleChecks.set(poolKey, check);
+  try {
+    await check;
+  } finally {
+    pendingRoleChecks.delete(poolKey);
   }
 }
 
@@ -375,4 +405,5 @@ export async function closeAll(): Promise<void> {
   }
   pools.clear();
   checkedPools.clear();
+  pendingRoleChecks.clear();
 }
