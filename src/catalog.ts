@@ -16,6 +16,15 @@ export function foldUnquotedIdentifier(identifier: string): string {
   return value.toLowerCase();
 }
 
+/**
+ * Quotes an already-resolved (folded) identifier for the rare cases where a
+ * name must be interpolated into SQL instead of passed as a parameter.
+ * Embedded double quotes are doubled, per PostgreSQL identifier rules.
+ */
+export function quoteIdentifier(identifier: string): string {
+  return `"${identifier.replace(/"/g, '""')}"`;
+}
+
 export interface CatalogQuery {
   sql: string;
   params: unknown[];

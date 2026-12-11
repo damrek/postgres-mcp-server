@@ -15,7 +15,7 @@ Route: inline for all tasks (no Writer trigger reason; single understood change 
 ## Tasks
 
 - T1 (S1, inline, done): sql-guard nested WITH check + unit tests. Evidence: RED observed on nested DELETE case, then sql-guard tests 8/8 pass.
-- T2 (S4, inline, pending): count_rows quoted identifiers + integration test updates.
+- T2 (S4, inline, done): count_rows quoted identifiers via catalog.quoteIdentifier + integration test updates (reserved-word "order" table; folded table reporting).
 - T3 (S3, inline, pending): byte-bounded cursor reads + shared budget constant + integration test.
 - T4 (S2+S5, inline, pending): privileged-role deny gate, pool cap/key fix, unit tests, README/configuration docs.
 
@@ -25,4 +25,6 @@ Route: inline for all tasks (no Writer trigger reason; single understood change 
 - L2 (2026-12-11): user correction/decision verbatim: "deny at #2 seems ok for me" — interpreted as approval of the five-slice proposal with fail-closed (deny-by-default) privileged-role policy for finding 2; explicit DB_ALLOW_PRIVILEGED_ROLE=true opt-in retained for disposable local databases.
 - Classification: large (touches high-risk items 1 data effects via guard, 2 security, 3 contracts in count_rows output/pool limits); tracking applies. Engram mirror: pending (attempted at task transitions).
 - T1 done: WITH_KEYWORD check in checkReadOnlySql + regression tests (nested FROM/IN/EXISTS CTEs, EXPLAIN ANALYZE nested, updated_at/literal false-positive guards). lint+typecheck pass.
-- Next: T2.
+- T1 commit: fee96a3.
+- T2 done: RED on missing quoteIdentifier, then catalog+sql-guard unit tests 11/11, lint/typecheck/fmt pass. Integration case written, self-skips without TEST_DB_HOST.
+- Next: T3.
