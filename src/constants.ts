@@ -8,6 +8,8 @@ export const DEFAULT_DB_PORT = 5432;
 export const DEFAULT_DB_USER = 'postgres';
 
 export const MAX_POOL_CONNECTIONS = 5;
+// Upper bound on distinct per-database pools cached in this process.
+export const MAX_POOLS = 8;
 export const DEFAULT_STATEMENT_TIMEOUT_MS = 15000;
 export const QUERY_TIMEOUT_MARGIN_MS = 5000;
 export const DEFAULT_CONNECT_TIMEOUT_MS = 10000;

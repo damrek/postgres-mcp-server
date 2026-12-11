@@ -17,7 +17,7 @@ Route: inline for all tasks (no Writer trigger reason; single understood change 
 - T1 (S1, inline, done): sql-guard nested WITH check + unit tests. Evidence: RED observed on nested DELETE case, then sql-guard tests 8/8 pass.
 - T2 (S4, inline, done): count_rows quoted identifiers via catalog.quoteIdentifier + integration test updates (reserved-word "order" table; folded table reporting).
 - T3 (S3, inline, done): byte-bounded cursor reads (readCursorLimited, chunked) + shared STRUCTURED_CHARACTER_LIMIT constant + unit/integration tests.
-- T4 (S2+S5, inline, pending): privileged-role deny gate, pool cap/key fix, unit tests, README/configuration docs.
+- T4 (S2+S5, inline, done): privileged-role deny-by-default gate (DB_ALLOW_PRIVILEGED_ROLE=true opt-in), MAX_POOLS cap + poolKeyFor fix, unit tests, README/configuration/architecture docs, test-db opt-in for disposable fixtures.
 
 ## Log
 
@@ -29,4 +29,6 @@ Route: inline for all tasks (no Writer trigger reason; single understood change 
 - T2 done: RED on missing quoteIdentifier, then catalog+sql-guard unit tests 11/11, lint/typecheck/fmt pass. Integration case written, self-skips without TEST_DB_HOST.
 - T2 commit: 3daf02b.
 - T3 done: RED on missing readCursorLimited, then db-config+query-output tests 14/14, lint/typecheck/fmt pass. Integration case written (wide rows, small budget), self-skips without TEST_DB_HOST. Known bound: a single oversized row is still materialized by one portal fetch.
-- Next: T4.
+- T3 commit: c5dc0f0.
+- T4 done: RED on missing poolKeyFor/getPool cap/privilege helpers, then full unit suite 28/28, lint/typecheck/fmt pass. Deny is default; DB_ALLOW_PRIVILEGED_ROLE=true|1 opts in with one-time stderr warning per pool. Integration fixtures opt in via test-db.ts (disposable DB only).
+- Next: final verification (full npm test incl. skipped integrations, build), mirror feature doc to Engram, close.

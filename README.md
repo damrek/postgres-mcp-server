@@ -58,7 +58,10 @@ The server only opens TCP connections to `DB_HOST`/`DB_PORT`; authentication and
 **Other clients** — build first, then run:
 
 ```bash
-DB_HOST=localhost DB_USER=postgres node dist/index.js
+# DB_ALLOW_PRIVILEGED_ROLE=true is only for a disposable local database whose
+# user is a superuser; production setups should use a dedicated read-only role
+# (see Security) and leave it unset.
+DB_HOST=localhost DB_USER=postgres DB_ALLOW_PRIVILEGED_ROLE=true node dist/index.js
 ```
 
 ## Tools
@@ -77,7 +80,7 @@ All tools except `postgres_list_databases` accept an optional `database` (defaul
 
 ### Behavior notes
 
-- `postgres_query_data` runs one read-only statement (`SELECT`, `WITH`, `TABLE`, `VALUES`, `SHOW`, `EXPLAIN`); pass values with `$1`, `$2`. A server-side cursor preserves the SQL text and any existing `LIMIT`. `limit` defaults to 100 and caps at 1000; the response is trimmed to 25K characters, and `truncated: true` reports dropped rows or oversized cells, with `count` matching the returned `rows`.
+- `postgres_query_data` runs one read-only statement (`SELECT`, `WITH`, `TABLE`, `VALUES`, `SHOW`, `EXPLAIN`); pass values with `$1`, `$2`. A server-side cursor preserves the SQL text and any existing `LIMIT`, and reading stops early once retained rows reach the character budget. `limit` defaults to 100 and caps at 1000; the response is trimmed to 25K characters, and `truncated: true` reports dropped rows or oversized cells, with `count` matching the returned `rows`.
 - `postgres_explain_query` returns the JSON plan in `structuredContent.plan` (text is a one-line summary). `analyze: true` actually runs the statement with runtimes and buffer usage, still inside a read-only transaction and bounded by `DB_STATEMENT_TIMEOUT`.
 - `postgres_count_rows` takes a `where_clause` without `WHERE`. `exact: true` (default) runs `COUNT(*)`; `exact: false` reads `reltuples`, which is cheap but needs `ANALYZE`, supports no `where_clause`, and excludes views. Negative estimates are reported as unavailable.
 - `postgres_list_relationships` returns one row per composite foreign-key column pair across non-system schemas, with source and target schemas plus JOIN hints. Filter with `table_name` (source or target) or `schema.table`.
@@ -105,6 +108,7 @@ npx @modelcontextprotocol/inspector \
   -e DB_HOST=localhost \
   -e DB_PORT=5432 \
   -e DB_USER=postgres \
+  -e DB_ALLOW_PRIVILEGED_ROLE=true \
   -e DB_PASSWORD=your_password \
   node /path/to/postgres-mcp-server/dist/index.js
 ```
@@ -116,7 +120,8 @@ Development: `npm run dev` (hot reload), `npm run build`, `npm run clean`, `npm 
 Read-only access is enforced in layers, not only by SQL inspection:
 
 - **Read-only transactions** — every query runs inside `BEGIN TRANSACTION READ ONLY`, so PostgreSQL rejects DML and DDL. `EXPLAIN ANALYZE` of a DDL statement can still execute it, so `EXPLAIN` is only accepted when its target is a read-only query.
-- **Statement validation** — `postgres_query_data` and `postgres_explain_query` accept one statement and reject writes, data-modifying CTEs, `EXPLAIN ANALYZE` writes, `SELECT INTO`, locking clauses, and stacked statements.
+- **Statement validation** — `postgres_query_data` and `postgres_explain_query` accept one statement and reject writes, data-modifying CTEs (including nested in subqueries), `EXPLAIN ANALYZE` writes, `SELECT INTO`, locking clauses, and stacked statements.
+- **Privileged roles denied** — superusers and members of sensitive built-in roles (`pg_read_server_files`, `pg_signal_backend`, `pg_execute_server_program`, etc.) are refused by default, because callable functions of such roles can escape read-only access (terminating backends, reading server files) without modifying tables. Set `DB_ALLOW_PRIVILEGED_ROLE=true` only for a disposable local database; otherwise connect with a dedicated read-only role.
 - **Query boundary** — the database wrapper validates every statement again before it reaches a connection, so a tool that forgets to validate cannot bypass the rules.
 - **Identifiers and parameters** — `postgres_count_rows` validates table names and rejects statement separators in `WHERE`; values are passed through `$1`, `$2` instead of interpolation.
 - **Boundaries** — `statement_timeout` and connection timeouts bound slow queries; the server speaks MCP over stdio only and opens no HTTP port.

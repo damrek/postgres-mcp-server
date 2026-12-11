@@ -1,7 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type Cursor from 'pg-cursor';
-import { buildPoolConfig, query, readCursorLimited } from '../src/db.js';
+import {
+  allowPrivilegedRole,
+  assertNonPrivilegedRole,
+  buildPoolConfig,
+  closeAll,
+  getPool,
+  poolKeyFor,
+  query,
+  readCursorLimited,
+} from '../src/db.js';
+import { MAX_POOLS } from '../src/constants.js';
 
 test('buildPoolConfig applies connection defaults', () => {
   const config = buildPoolConfig({});
@@ -113,6 +123,45 @@ test('readCursorLimited still detects row-limit truncation', async () => {
 
   assert.equal(result.rows.length, 3);
   assert.equal(result.truncated, true);
+});
+
+test('poolKeyFor separates the default pool from an explicit "__default__" database', () => {
+  assert.equal(poolKeyFor(undefined, undefined), '__default__');
+  assert.equal(poolKeyFor('__default__', undefined), 'db:__default__');
+  assert.equal(poolKeyFor(undefined, 'postgres'), 'db:postgres');
+  assert.equal(poolKeyFor('postgres', 'postgres'), 'db:postgres');
+  assert.equal(poolKeyFor('other', 'postgres'), 'db:other');
+});
+
+test('getPool refuses to exceed MAX_POOLS distinct databases', async () => {
+  try {
+    const created = new Set();
+    for (let index = 0; index < MAX_POOLS; index += 1) {
+      created.add(getPool(`cap-probe-${index}`));
+    }
+    assert.equal(created.size, MAX_POOLS);
+    assert.throws(() => getPool('cap-probe-overflow'), /Too many distinct databases/);
+  } finally {
+    await closeAll();
+  }
+});
+
+test('privileged roles are denied unless explicitly allowed', () => {
+  assert.equal(allowPrivilegedRole({}), false);
+  assert.equal(allowPrivilegedRole({ DB_ALLOW_PRIVILEGED_ROLE: 'true' }), true);
+  assert.equal(allowPrivilegedRole({ DB_ALLOW_PRIVILEGED_ROLE: 'TRUE' }), true);
+  assert.equal(allowPrivilegedRole({ DB_ALLOW_PRIVILEGED_ROLE: '1' }), true);
+  assert.equal(allowPrivilegedRole({ DB_ALLOW_PRIVILEGED_ROLE: 'yes' }), false);
+
+  assert.throws(
+    () => assertNonPrivilegedRole({ role: 'postgres', privileged: true }, {}),
+    /Refusing to run queries as privileged PostgreSQL role 'postgres'/,
+  );
+  assertNonPrivilegedRole(
+    { role: 'postgres', privileged: true },
+    { DB_ALLOW_PRIVILEGED_ROLE: 'true' },
+  );
+  assertNonPrivilegedRole({ role: 'mcp_reader', privileged: false }, {});
 });
 
 test('query() rejects non-read-only SQL before opening a connection', async () => {

@@ -7,6 +7,7 @@ import {
   DEFAULT_DB_USER,
   DEFAULT_STATEMENT_TIMEOUT_MS,
   MAX_POOL_CONNECTIONS,
+  MAX_POOLS,
   QUERY_TIMEOUT_MARGIN_MS,
   STRUCTURED_CHARACTER_LIMIT,
 } from './constants.js';
@@ -69,13 +70,33 @@ export function buildPoolConfig(env: NodeJS.ProcessEnv = process.env): PoolConfi
 }
 
 const pools = new Map<string, pg.Pool>();
+// Pool keys whose role privilege check already passed (or was explicitly allowed).
+const checkedPools = new Set<string>();
 
-function getPool(database?: string): pg.Pool {
-  const dbName = database || process.env.DB_NAME;
-  const key = dbName || '__default__';
+/**
+ * Cache key for a per-database pool. Explicit names are prefixed so a real
+ * database literally named "__default__" cannot collide with the pool used
+ * when no database is configured at all.
+ */
+export function poolKeyFor(
+  database?: string,
+  envDatabase: string | undefined = process.env.DB_NAME,
+): string {
+  const dbName = database || envDatabase;
+  return dbName ? `db:${dbName}` : '__default__';
+}
+
+function getPoolForDatabase(database?: string): { pool: pg.Pool; key: string } {
+  const key = poolKeyFor(database);
 
   let pool = pools.get(key);
   if (!pool) {
+    if (pools.size >= MAX_POOLS) {
+      throw new Error(
+        `Too many distinct databases in this session (max ${MAX_POOLS}). ` +
+          'Close or restart the server to query a different database.',
+      );
+    }
     const config = buildPoolConfig();
     if (database) {
       config.database = database;
@@ -87,7 +108,87 @@ function getPool(database?: string): pg.Pool {
     pools.set(key, pool);
   }
 
-  return pool;
+  return { pool, key };
+}
+
+export function getPool(database?: string): pg.Pool {
+  return getPoolForDatabase(database).pool;
+}
+
+// Built-in roles that grant capabilities beyond reading tables (server files,
+// backend signals, program execution, reading all data/settings). A role that
+// is a superuser or a member of any of these can escape the read-only intent
+// through callable functions, so queries through such roles are denied by
+// default (see assertNonPrivilegedRole).
+export const PRIVILEGED_ROLE_NAMES: readonly string[] = [
+  'pg_read_server_files',
+  'pg_write_server_files',
+  'pg_execute_server_program',
+  'pg_signal_backend',
+  'pg_read_all_data',
+  'pg_write_all_data',
+  'pg_read_all_settings',
+  'pg_read_all_stats',
+];
+
+const ROLE_PRIVILEGE_SQL = `
+  SELECT current_user::text AS role,
+    EXISTS (
+      SELECT 1 FROM pg_roles WHERE rolname = current_user AND rolsuper
+    ) OR EXISTS (
+      SELECT 1
+        FROM pg_auth_members membership
+        JOIN pg_roles member ON member.oid = membership.member
+        JOIN pg_roles granted ON granted.oid = membership.roleid
+       WHERE member.rolname = current_user
+         AND granted.rolname IN (${PRIVILEGED_ROLE_NAMES.map((name) => `'${name}'`).join(', ')})
+    ) AS privileged`;
+
+export function allowPrivilegedRole(env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = env.DB_ALLOW_PRIVILEGED_ROLE?.trim().toLowerCase();
+  return value === 'true' || value === '1';
+}
+
+export interface RolePrivilegeInfo {
+  role: string;
+  privileged: boolean;
+}
+
+export function assertNonPrivilegedRole(
+  info: RolePrivilegeInfo,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  if (info.privileged && !allowPrivilegedRole(env)) {
+    throw new Error(
+      `Refusing to run queries as privileged PostgreSQL role '${info.role}': ` +
+        'superusers and members of sensitive built-in roles can escape read-only ' +
+        'access through callable functions. Connect with a dedicated read-only ' +
+        'role, or set DB_ALLOW_PRIVILEGED_ROLE=true only for a disposable local database.',
+    );
+  }
+}
+
+async function ensureRoleAllowed(client: pg.PoolClient, poolKey: string): Promise<void> {
+  if (checkedPools.has(poolKey)) {
+    return;
+  }
+
+  const result = await client.query(ROLE_PRIVILEGE_SQL);
+  const row = result.rows[0] as { role?: unknown; privileged?: unknown } | undefined;
+  const info: RolePrivilegeInfo = {
+    role: typeof row?.role === 'string' ? row.role : '',
+    privileged: row?.privileged === true,
+  };
+
+  assertNonPrivilegedRole(info);
+  checkedPools.add(poolKey);
+
+  if (info.privileged) {
+    console.error(
+      `Warning: PostgreSQL role '${info.role}' is privileged and is allowed only ` +
+        'because DB_ALLOW_PRIVILEGED_ROLE=true. Use a dedicated read-only role elsewhere.',
+    );
+  }
 }
 
 export interface QueryResult {
@@ -192,10 +293,11 @@ export async function query(
     throw new Error(`Query rejected: ${validation.reason}`);
   }
 
-  const pool = getPool(database);
+  const { pool, key } = getPoolForDatabase(database);
   const client = await pool.connect();
 
   try {
+    await ensureRoleAllowed(client, key);
     await client.query('BEGIN TRANSACTION READ ONLY');
     try {
       const timedConfig = {
@@ -237,11 +339,12 @@ export async function queryLimited(
     throw new Error(`Query rejected: ${validation.reason}`);
   }
 
-  const pool = getPool(database);
+  const { pool, key } = getPoolForDatabase(database);
   const client = await pool.connect();
   let cursor: Cursor | undefined;
 
   try {
+    await ensureRoleAllowed(client, key);
     await client.query('BEGIN TRANSACTION READ ONLY');
     cursor = client.query(new Cursor(sql, params ?? []));
     const { rows, fields, truncated } = await readCursorLimited(cursor, limit, characterBudget);
@@ -271,4 +374,5 @@ export async function closeAll(): Promise<void> {
     await pool.end();
   }
   pools.clear();
+  checkedPools.clear();
 }
