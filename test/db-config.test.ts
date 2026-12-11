@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildPoolConfig, query } from '../src/db.js';
+import type Cursor from 'pg-cursor';
+import { buildPoolConfig, query, readCursorLimited } from '../src/db.js';
 
 test('buildPoolConfig applies connection defaults', () => {
   const config = buildPoolConfig({});
@@ -61,6 +62,57 @@ test('buildPoolConfig rejects unit-suffixed values and out-of-range ports', () =
   assert.equal(config.port, 5432);
   assert.equal(config.statement_timeout, 15000);
   assert.equal(config.connectionTimeoutMillis, 10000);
+});
+
+class FakeCursor {
+  #position = 0;
+
+  constructor(
+    private readonly allRows: Record<string, unknown>[],
+    private readonly fields: { name: string }[],
+  ) {}
+
+  read(
+    count: number,
+    callback: (error: Error | null, rows: Record<string, unknown>[], result: unknown) => void,
+  ): void {
+    const rows = this.allRows.slice(this.#position, this.#position + count);
+    this.#position += rows.length;
+    callback(null, rows, { fields: this.fields });
+  }
+}
+
+function fakeCursor(rows: Record<string, unknown>[]): Cursor {
+  return new FakeCursor(rows, [{ name: 'body' }]) as unknown as Cursor;
+}
+
+test('readCursorLimited stops at the character budget below the row limit', async () => {
+  const rows = Array.from({ length: 10 }, () => ({ body: 'x'.repeat(100) }));
+  const result = await readCursorLimited(fakeCursor(rows), 100, 300);
+
+  assert.ok(result.rows.length >= 1 && result.rows.length < rows.length);
+  assert.ok(JSON.stringify(result.rows).length <= 300);
+  assert.equal(result.truncated, true);
+  assert.deepEqual(
+    result.fields.map((field) => field.name),
+    ['body'],
+  );
+});
+
+test('readCursorLimited retains a single oversized first row', async () => {
+  const rows = [{ body: 'x'.repeat(5000) }, { body: 'small' }];
+  const result = await readCursorLimited(fakeCursor(rows), 100, 100);
+
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.truncated, true);
+});
+
+test('readCursorLimited still detects row-limit truncation', async () => {
+  const rows = Array.from({ length: 5 }, (_, index) => ({ body: String(index) }));
+  const result = await readCursorLimited(fakeCursor(rows), 2, 100000);
+
+  assert.equal(result.rows.length, 3);
+  assert.equal(result.truncated, true);
 });
 
 test('query() rejects non-read-only SQL before opening a connection', async () => {

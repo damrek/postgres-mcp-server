@@ -16,7 +16,7 @@ Route: inline for all tasks (no Writer trigger reason; single understood change 
 
 - T1 (S1, inline, done): sql-guard nested WITH check + unit tests. Evidence: RED observed on nested DELETE case, then sql-guard tests 8/8 pass.
 - T2 (S4, inline, done): count_rows quoted identifiers via catalog.quoteIdentifier + integration test updates (reserved-word "order" table; folded table reporting).
-- T3 (S3, inline, pending): byte-bounded cursor reads + shared budget constant + integration test.
+- T3 (S3, inline, done): byte-bounded cursor reads (readCursorLimited, chunked) + shared STRUCTURED_CHARACTER_LIMIT constant + unit/integration tests.
 - T4 (S2+S5, inline, pending): privileged-role deny gate, pool cap/key fix, unit tests, README/configuration docs.
 
 ## Log
@@ -27,4 +27,6 @@ Route: inline for all tasks (no Writer trigger reason; single understood change 
 - T1 done: WITH_KEYWORD check in checkReadOnlySql + regression tests (nested FROM/IN/EXISTS CTEs, EXPLAIN ANALYZE nested, updated_at/literal false-positive guards). lint+typecheck pass.
 - T1 commit: fee96a3.
 - T2 done: RED on missing quoteIdentifier, then catalog+sql-guard unit tests 11/11, lint/typecheck/fmt pass. Integration case written, self-skips without TEST_DB_HOST.
-- Next: T3.
+- T2 commit: 3daf02b.
+- T3 done: RED on missing readCursorLimited, then db-config+query-output tests 14/14, lint/typecheck/fmt pass. Integration case written (wide rows, small budget), self-skips without TEST_DB_HOST. Known bound: a single oversized row is still materialized by one portal fetch.
+- Next: T4.

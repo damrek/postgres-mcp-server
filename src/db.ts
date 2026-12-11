@@ -8,6 +8,7 @@ import {
   DEFAULT_STATEMENT_TIMEOUT_MS,
   MAX_POOL_CONNECTIONS,
   QUERY_TIMEOUT_MARGIN_MS,
+  STRUCTURED_CHARACTER_LIMIT,
 } from './constants.js';
 import { checkReadOnlySql } from './sql-guard.js';
 
@@ -114,6 +115,73 @@ function readCursor(
   });
 }
 
+const CURSOR_READ_CHUNK = 25;
+
+/**
+ * Reads at most `limit + 1` rows from the cursor in chunks, stopping early
+ * once the retained rows exceed `characterBudget` (measured as serialized
+ * row length plus the structuredContent wrapper overhead). The first row is
+ * always retained, even when it alone exceeds the budget, so downstream
+ * cell-capping can trim it. `truncated` is true when rows were omitted for
+ * either the row limit or the character budget.
+ */
+export async function readCursorLimited(
+  cursor: Cursor,
+  limit: number,
+  characterBudget: number,
+): Promise<{ rows: pg.QueryResultRow[]; fields: pg.FieldDef[]; truncated: boolean }> {
+  const rows: pg.QueryResultRow[] = [];
+  let fields: pg.FieldDef[] = [];
+  let size = 0;
+  let effectiveBudget = characterBudget;
+  let overheadCounted = false;
+  let truncatedBySize = false;
+
+  while (rows.length <= limit) {
+    const requested = Math.min(CURSOR_READ_CHUNK, limit + 1 - rows.length);
+    const batch = await readCursor(cursor, requested);
+
+    if (!overheadCounted) {
+      fields = batch.fields;
+      const overhead = JSON.stringify({
+        rows: [],
+        count: 0,
+        fields: fields.map((field) => field.name),
+        truncated: false,
+      }).length;
+      effectiveBudget = Math.max(0, characterBudget - overhead);
+      overheadCounted = true;
+    }
+
+    if (batch.rows.length === 0) {
+      break;
+    }
+
+    const exhausted = batch.rows.length < requested;
+    let stopped = false;
+    for (const row of batch.rows) {
+      const rowSize = JSON.stringify(row)?.length ?? 0;
+      if (rows.length > 0 && size + rowSize > effectiveBudget) {
+        truncatedBySize = true;
+        stopped = true;
+        break;
+      }
+      rows.push(row);
+      size += rowSize;
+      if (rows.length === limit + 1) {
+        stopped = true;
+        break;
+      }
+    }
+
+    if (stopped || exhausted) {
+      break;
+    }
+  }
+
+  return { rows, fields, truncated: truncatedBySize || rows.length > limit };
+}
+
 export async function query(
   sql: string,
   params?: unknown[],
@@ -154,12 +222,15 @@ export async function query(
 /**
  * Reads at most `limit + 1` rows with a server-side cursor, so the row limit is
  * enforced without rewriting the SQL. The extra row only detects truncation.
+ * Reading also stops at `characterBudget`, so wide rows cannot accumulate
+ * unboundedly in memory before the caller trims the payload.
  */
 export async function queryLimited(
   sql: string,
   params: unknown[] | undefined,
   limit: number,
   database?: string,
+  characterBudget: number = STRUCTURED_CHARACTER_LIMIT,
 ): Promise<LimitedQueryResult> {
   const validation = checkReadOnlySql(sql);
   if (!validation.valid) {
@@ -173,11 +244,9 @@ export async function queryLimited(
   try {
     await client.query('BEGIN TRANSACTION READ ONLY');
     cursor = client.query(new Cursor(sql, params ?? []));
-    const { rows, fields } = await readCursor(cursor, limit + 1);
+    const { rows, fields, truncated } = await readCursorLimited(cursor, limit, characterBudget);
     await cursor.close();
     await client.query('COMMIT');
-
-    const truncated = rows.length > limit;
     const limitedRows = truncated ? rows.slice(0, limit) : rows;
 
     return {

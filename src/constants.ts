@@ -1,4 +1,7 @@
 export const CHARACTER_LIMIT = 25000;
+// Keep a small margin below CHARACTER_LIMIT for the one-line summary and
+// the structuredContent wrapper (field names, count, truncated flag).
+export const STRUCTURED_CHARACTER_LIMIT = CHARACTER_LIMIT - 100;
 
 export const DEFAULT_DB_HOST = 'localhost';
 export const DEFAULT_DB_PORT = 5432;

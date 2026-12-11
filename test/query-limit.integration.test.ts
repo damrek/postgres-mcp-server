@@ -37,6 +37,20 @@ integrationTest('cursor row limit preserves order and metadata', async () => {
     assert.equal(exact.rows.length, 5);
     assert.equal(exact.truncated, false);
 
+    await admin.query(
+      "INSERT INTO limit_rows (id, label) SELECT 100 + g, repeat('x', 500) FROM generate_series(1, 20) AS g",
+    );
+    const wide = await queryLimited(
+      'SELECT label FROM limit_rows WHERE id >= 100 ORDER BY id',
+      undefined,
+      1000,
+      undefined,
+      1000,
+    );
+    assert.equal(wide.truncated, true);
+    assert.ok(wide.rows.length >= 1 && wide.rows.length < 20);
+    assert.ok(JSON.stringify(wide.rows).length <= 1100);
+
     const parameterized = await queryLimited('SELECT label FROM limit_rows WHERE id = $1', [4], 10);
     assert.deepEqual(parameterized.rows, [{ label: 'd' }]);
 
