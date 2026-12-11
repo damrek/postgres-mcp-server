@@ -15,8 +15,8 @@ Read-only is enforced in three layers: SQL guard + read-only transaction + reval
 
 ## Invariants (do not break)
 
-- Every SQL statement goes through `query()` / `queryLimited()` in `src/db.ts`. The wrapper re-runs `checkReadOnlySql`, opens `BEGIN TRANSACTION READ ONLY`, and applies the statement timeout. Calling `pg`/`Pool` directly from a tool bypasses validation.
+- Every SQL statement goes through `query()` / `queryLimited()` in `src/db.ts`. The wrapper re-runs `checkReadOnlySql`, verifies the connected role is not privileged (superuser or sensitive built-in role membership; denied unless `DB_ALLOW_PRIVILEGED_ROLE=true`, checked once per pool), opens `BEGIN TRANSACTION READ ONLY`, and applies the statement timeout. Calling `pg`/`Pool` directly from a tool bypasses validation.
 - Every tool declares an `outputSchema` that matches its `structuredContent`. `content` text is a one-line summary only; full data lives in `structuredContent`.
-- `postgres_query_data` reads `limit + 1` rows through a server-side cursor (`pg-cursor`) to detect truncation without rewriting SQL, then trims payloads to `CHARACTER_LIMIT` (25K, `src/constants.ts`).
+- `postgres_query_data` reads at most `limit + 1` rows through a server-side cursor (`pg-cursor`) to detect truncation without rewriting SQL, stopping early at the `STRUCTURED_CHARACTER_LIMIT` budget so wide rows do not accumulate unboundedly; the first row is always retained for downstream cell-capping. Payloads are then trimmed to `CHARACTER_LIMIT` (25K, `src/constants.ts`).
 - Identifier handling follows PostgreSQL parsing: unquoted names fold to lowercase, `"MixedCase"` keeps case (`foldUnquotedIdentifier` in `src/catalog.ts`). Reuse it instead of re-implementing folding.
-- Pools are cached per database name (`src/db.ts`); the optional `database` tool arg selects a different pool.
+- Pools are cached per database name (`src/db.ts`), capped at `MAX_POOLS` distinct databases; the optional `database` tool arg selects a different pool, and exceeding the cap is an error rather than an eviction.

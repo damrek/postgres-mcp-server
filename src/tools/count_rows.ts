@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { query } from '../db.js';
-import { foldUnquotedIdentifier, PUBLIC_SCHEMA } from '../catalog.js';
+import { foldUnquotedIdentifier, PUBLIC_SCHEMA, quoteIdentifier } from '../catalog.js';
 import { checkTableName, checkWhereClause } from '../sql-guard.js';
 
 interface ResolvedTable {
@@ -144,7 +144,7 @@ Error Handling:
               },
             ],
             structuredContent: {
-              table: params.table_name,
+              table,
               schema,
               count: estimate,
               estimated: true,
@@ -153,9 +153,10 @@ Error Handling:
           };
         }
 
+        const qualifiedTable = `${quoteIdentifier(schema)}.${quoteIdentifier(table)}`;
         const sql = params.where_clause
-          ? `SELECT COUNT(*) as count FROM ${params.table_name} WHERE ${params.where_clause}`
-          : `SELECT COUNT(*) as count FROM ${params.table_name}`;
+          ? `SELECT COUNT(*) as count FROM ${qualifiedTable} WHERE ${params.where_clause}`
+          : `SELECT COUNT(*) as count FROM ${qualifiedTable}`;
 
         const result = await query(sql, undefined, params.database);
         const count = Number(result.rows[0].count);
@@ -164,11 +165,11 @@ Error Handling:
           content: [
             {
               type: 'text',
-              text: `Table '${params.table_name}' has ${count} row(s).`,
+              text: `Table '${schema}.${table}' has ${count} row(s).`,
             },
           ],
           structuredContent: {
-            table: params.table_name,
+            table,
             schema,
             count,
             estimated: false,

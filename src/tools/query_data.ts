@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { queryLimited } from '../db.js';
-import { CHARACTER_LIMIT } from '../constants.js';
+import { STRUCTURED_CHARACTER_LIMIT } from '../constants.js';
 import { checkReadOnlySql } from '../sql-guard.js';
 
 export interface QueryDataStructuredContent {
@@ -16,9 +16,6 @@ export interface QueryDataResponse {
   text: string;
   structuredContent: QueryDataStructuredContent;
 }
-
-// Keep a small margin below CHARACTER_LIMIT for the one-line summary.
-const STRUCTURED_CHARACTER_LIMIT = CHARACTER_LIMIT - 100;
 
 function fitsCharacterLimit(fields: string[], rows: Record<string, unknown>[]): boolean {
   return JSON.stringify({ rows, count: rows.length, fields }).length <= STRUCTURED_CHARACTER_LIMIT;

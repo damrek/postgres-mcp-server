@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildPoolConfig, query } from '../src/db.js';
+import type Cursor from 'pg-cursor';
+import {
+  allowPrivilegedRole,
+  assertNonPrivilegedRole,
+  buildPoolConfig,
+  closeAll,
+  getPool,
+  poolKeyFor,
+  query,
+  readCursorLimited,
+} from '../src/db.js';
+import { MAX_POOLS } from '../src/constants.js';
 
 test('buildPoolConfig applies connection defaults', () => {
   const config = buildPoolConfig({});
@@ -61,6 +72,113 @@ test('buildPoolConfig rejects unit-suffixed values and out-of-range ports', () =
   assert.equal(config.port, 5432);
   assert.equal(config.statement_timeout, 15000);
   assert.equal(config.connectionTimeoutMillis, 10000);
+});
+
+class FakeCursor {
+  #position = 0;
+
+  constructor(
+    private readonly allRows: Record<string, unknown>[],
+    private readonly fields: { name: string }[],
+  ) {}
+
+  read(
+    count: number,
+    callback: (error: Error | null, rows: Record<string, unknown>[], result: unknown) => void,
+  ): void {
+    const rows = this.allRows.slice(this.#position, this.#position + count);
+    this.#position += rows.length;
+    callback(null, rows, { fields: this.fields });
+  }
+}
+
+function fakeCursor(rows: Record<string, unknown>[]): Cursor {
+  return new FakeCursor(rows, [{ name: 'body' }]) as unknown as Cursor;
+}
+
+test('readCursorLimited stops at the character budget below the row limit', async () => {
+  const rows = Array.from({ length: 10 }, () => ({ body: 'x'.repeat(100) }));
+  const result = await readCursorLimited(fakeCursor(rows), 100, 300);
+
+  assert.ok(result.rows.length >= 1 && result.rows.length < rows.length);
+  assert.ok(JSON.stringify(result.rows).length <= 300);
+  assert.equal(result.truncated, true);
+  assert.deepEqual(
+    result.fields.map((field) => field.name),
+    ['body'],
+  );
+});
+
+test('readCursorLimited retains a single oversized first row', async () => {
+  const rows = [{ body: 'x'.repeat(5000) }, { body: 'small' }];
+  const result = await readCursorLimited(fakeCursor(rows), 100, 100);
+
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.truncated, true);
+});
+
+test('readCursorLimited retains rows exactly at the budget boundary', async () => {
+  const overhead = JSON.stringify({
+    rows: [],
+    count: 0,
+    fields: ['body'],
+    truncated: false,
+  }).length;
+  const row = { body: 'x'.repeat(10) };
+  const budget = overhead + JSON.stringify(row).length * 2;
+  const result = await readCursorLimited(fakeCursor([row, row, row]), 100, budget);
+
+  assert.equal(result.rows.length, 2);
+  assert.equal(result.truncated, true);
+});
+
+test('readCursorLimited still detects row-limit truncation', async () => {
+  const rows = Array.from({ length: 5 }, (_, index) => ({ body: String(index) }));
+  const result = await readCursorLimited(fakeCursor(rows), 2, 100000);
+
+  assert.equal(result.rows.length, 3);
+  assert.equal(result.truncated, true);
+});
+
+test('poolKeyFor separates the default pool from an explicit "__default__" database', () => {
+  assert.equal(poolKeyFor(undefined, undefined), '__default__');
+  assert.equal(poolKeyFor('__default__', undefined), 'db:__default__');
+  assert.notEqual(poolKeyFor('db:x', undefined), poolKeyFor('x', undefined));
+  assert.equal(poolKeyFor('', 'postgres'), 'db:postgres');
+  assert.equal(poolKeyFor(undefined, 'postgres'), 'db:postgres');
+  assert.equal(poolKeyFor('postgres', 'postgres'), 'db:postgres');
+  assert.equal(poolKeyFor('other', 'postgres'), 'db:other');
+});
+
+test('getPool refuses to exceed MAX_POOLS distinct databases', async () => {
+  try {
+    const created = new Set();
+    for (let index = 0; index < MAX_POOLS; index += 1) {
+      created.add(getPool(`cap-probe-${index}`));
+    }
+    assert.equal(created.size, MAX_POOLS);
+    assert.throws(() => getPool('cap-probe-overflow'), /Too many distinct databases/);
+  } finally {
+    await closeAll();
+  }
+});
+
+test('privileged roles are denied unless explicitly allowed', () => {
+  assert.equal(allowPrivilegedRole({}), false);
+  assert.equal(allowPrivilegedRole({ DB_ALLOW_PRIVILEGED_ROLE: 'true' }), true);
+  assert.equal(allowPrivilegedRole({ DB_ALLOW_PRIVILEGED_ROLE: 'TRUE' }), true);
+  assert.equal(allowPrivilegedRole({ DB_ALLOW_PRIVILEGED_ROLE: '1' }), true);
+  assert.equal(allowPrivilegedRole({ DB_ALLOW_PRIVILEGED_ROLE: 'yes' }), false);
+
+  assert.throws(
+    () => assertNonPrivilegedRole({ role: 'postgres', privileged: true }, {}),
+    /Refusing to run queries as privileged PostgreSQL role 'postgres'/,
+  );
+  assertNonPrivilegedRole(
+    { role: 'postgres', privileged: true },
+    { DB_ALLOW_PRIVILEGED_ROLE: 'true' },
+  );
+  assertNonPrivilegedRole({ role: 'mcp_reader', privileged: false }, {});
 });
 
 test('query() rejects non-read-only SQL before opening a connection', async () => {

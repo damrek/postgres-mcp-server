@@ -2,6 +2,7 @@ const ALLOWED_LEADING_KEYWORDS = new Set(['SELECT', 'WITH', 'TABLE', 'VALUES', '
 const EXPLAINABLE_KEYWORDS = new Set(['SELECT', 'WITH', 'VALUES', 'TABLE']);
 
 const WRITE_KEYWORDS = /\b(INSERT|UPDATE|DELETE|MERGE)\b/i;
+const WITH_KEYWORD = /\bWITH\b/i;
 const SELECT_INTO = /\bINTO\b/i;
 const LOCKING_CLAUSE = /\bFOR\s+(UPDATE|NO\s+KEY\s+UPDATE|SHARE|KEY\s+SHARE)\b/i;
 const IDENTIFIER_PART = /^[A-Za-z_][A-Za-z0-9_$]*$/;
@@ -224,7 +225,10 @@ export function checkReadOnlySql(sql: string): ValidationResult {
     return { valid: false, reason: 'SELECT INTO creates a table and is not allowed.' };
   }
 
-  if (analysed.keyword === 'WITH' && WRITE_KEYWORDS.test(analysed.text)) {
+  // A data-modifying CTE can be nested in a subquery of a leading SELECT,
+  // so the write-keyword check applies whenever the statement contains WITH,
+  // not only when WITH is the leading keyword.
+  if (WITH_KEYWORD.test(analysed.text) && WRITE_KEYWORDS.test(analysed.text)) {
     return {
       valid: false,
       reason: 'Data-modifying statements are not allowed, including inside CTEs.',

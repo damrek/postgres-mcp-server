@@ -7,7 +7,9 @@ import {
   DEFAULT_DB_USER,
   DEFAULT_STATEMENT_TIMEOUT_MS,
   MAX_POOL_CONNECTIONS,
+  MAX_POOLS,
   QUERY_TIMEOUT_MARGIN_MS,
+  STRUCTURED_CHARACTER_LIMIT,
 } from './constants.js';
 import { checkReadOnlySql } from './sql-guard.js';
 
@@ -68,13 +70,36 @@ export function buildPoolConfig(env: NodeJS.ProcessEnv = process.env): PoolConfi
 }
 
 const pools = new Map<string, pg.Pool>();
+// Pool keys whose role privilege check already passed (or was explicitly allowed).
+const checkedPools = new Set<string>();
+// In-flight role checks, so concurrent first queries on one pool share a
+// single check (and a single warning) instead of racing the checked set.
+const pendingRoleChecks = new Map<string, Promise<void>>();
 
-function getPool(database?: string): pg.Pool {
-  const dbName = database || process.env.DB_NAME;
-  const key = dbName || '__default__';
+/**
+ * Cache key for a per-database pool. Explicit names are prefixed so a real
+ * database literally named "__default__" cannot collide with the pool used
+ * when no database is configured at all.
+ */
+export function poolKeyFor(
+  database?: string,
+  envDatabase: string | undefined = process.env.DB_NAME,
+): string {
+  const dbName = database || envDatabase;
+  return dbName ? `db:${dbName}` : '__default__';
+}
+
+function getPoolForDatabase(database?: string): { pool: pg.Pool; key: string } {
+  const key = poolKeyFor(database);
 
   let pool = pools.get(key);
   if (!pool) {
+    if (pools.size >= MAX_POOLS) {
+      throw new Error(
+        `Too many distinct databases in this session (max ${MAX_POOLS}). ` +
+          'Close or restart the server to query a different database.',
+      );
+    }
     const config = buildPoolConfig();
     if (database) {
       config.database = database;
@@ -86,7 +111,114 @@ function getPool(database?: string): pg.Pool {
     pools.set(key, pool);
   }
 
-  return pool;
+  return { pool, key };
+}
+
+export function getPool(database?: string): pg.Pool {
+  return getPoolForDatabase(database).pool;
+}
+
+// Built-in roles that grant capabilities beyond reading tables (server files,
+// backend signals, program execution, reading all data/settings). A role that
+// is a superuser or a member of any of these can escape the read-only intent
+// through callable functions, so queries through such roles are denied by
+// default (see assertNonPrivilegedRole).
+export const PRIVILEGED_ROLE_NAMES: readonly string[] = [
+  'pg_read_server_files',
+  'pg_write_server_files',
+  'pg_execute_server_program',
+  'pg_signal_backend',
+  'pg_read_all_data',
+  'pg_write_all_data',
+  'pg_read_all_settings',
+  'pg_read_all_stats',
+];
+
+// Membership is resolved transitively: a login role granted an intermediate
+// inheriting role that itself holds a sensitive role is a member of the
+// sensitive role. UNION (not UNION ALL) keeps the recursion finite even if
+// the membership graph contains a cycle. This intentionally over-denies
+// grants made WITH INHERIT FALSE, which is the safe direction here.
+const ROLE_PRIVILEGE_SQL = `
+  SELECT current_user::text AS role,
+    EXISTS (
+      SELECT 1 FROM pg_roles WHERE rolname = current_user AND rolsuper
+    ) OR EXISTS (
+      WITH RECURSIVE inherited(roleid) AS (
+        SELECT membership.roleid
+          FROM pg_auth_members membership
+          JOIN pg_roles member ON member.oid = membership.member
+         WHERE member.rolname = current_user
+        UNION
+        SELECT membership.roleid
+          FROM pg_auth_members membership
+          JOIN inherited ON inherited.roleid = membership.member
+      )
+      SELECT 1
+        FROM inherited
+        JOIN pg_roles granted ON granted.oid = inherited.roleid
+       WHERE granted.rolname IN (${PRIVILEGED_ROLE_NAMES.map((name) => `'${name}'`).join(', ')})
+    ) AS privileged`;
+
+export function allowPrivilegedRole(env: NodeJS.ProcessEnv = process.env): boolean {
+  const value = env.DB_ALLOW_PRIVILEGED_ROLE?.trim().toLowerCase();
+  return value === 'true' || value === '1';
+}
+
+export interface RolePrivilegeInfo {
+  role: string;
+  privileged: boolean;
+}
+
+export function assertNonPrivilegedRole(
+  info: RolePrivilegeInfo,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  if (info.privileged && !allowPrivilegedRole(env)) {
+    throw new Error(
+      `Refusing to run queries as privileged PostgreSQL role '${info.role}': ` +
+        'superusers and members of sensitive built-in roles can escape read-only ' +
+        'access through callable functions. Connect with a dedicated read-only ' +
+        'role, or set DB_ALLOW_PRIVILEGED_ROLE=true only for a disposable local database.',
+    );
+  }
+}
+
+async function ensureRoleAllowed(client: pg.PoolClient, poolKey: string): Promise<void> {
+  if (checkedPools.has(poolKey)) {
+    return;
+  }
+
+  const pending = pendingRoleChecks.get(poolKey);
+  if (pending) {
+    return pending;
+  }
+
+  const check = (async (): Promise<void> => {
+    const result = await client.query(ROLE_PRIVILEGE_SQL);
+    const row = result.rows[0] as { role?: unknown; privileged?: unknown } | undefined;
+    const info: RolePrivilegeInfo = {
+      role: typeof row?.role === 'string' ? row.role : '',
+      privileged: row?.privileged === true,
+    };
+
+    assertNonPrivilegedRole(info);
+    checkedPools.add(poolKey);
+
+    if (info.privileged) {
+      console.error(
+        `Warning: PostgreSQL role '${info.role}' is privileged and is allowed only ` +
+          'because DB_ALLOW_PRIVILEGED_ROLE=true. Use a dedicated read-only role elsewhere.',
+      );
+    }
+  })();
+
+  pendingRoleChecks.set(poolKey, check);
+  try {
+    await check;
+  } finally {
+    pendingRoleChecks.delete(poolKey);
+  }
 }
 
 export interface QueryResult {
@@ -114,6 +246,73 @@ function readCursor(
   });
 }
 
+const CURSOR_READ_CHUNK = 25;
+
+/**
+ * Reads at most `limit + 1` rows from the cursor in chunks, stopping early
+ * once the retained rows exceed `characterBudget` (measured as serialized
+ * row length plus the structuredContent wrapper overhead). The first row is
+ * always retained, even when it alone exceeds the budget, so downstream
+ * cell-capping can trim it. `truncated` is true when rows were omitted for
+ * either the row limit or the character budget.
+ */
+export async function readCursorLimited(
+  cursor: Cursor,
+  limit: number,
+  characterBudget: number,
+): Promise<{ rows: pg.QueryResultRow[]; fields: pg.FieldDef[]; truncated: boolean }> {
+  const rows: pg.QueryResultRow[] = [];
+  let fields: pg.FieldDef[] = [];
+  let size = 0;
+  let effectiveBudget = characterBudget;
+  let overheadCounted = false;
+  let truncatedBySize = false;
+
+  while (rows.length <= limit) {
+    const requested = Math.min(CURSOR_READ_CHUNK, limit + 1 - rows.length);
+    const batch = await readCursor(cursor, requested);
+
+    if (!overheadCounted) {
+      fields = batch.fields;
+      const overhead = JSON.stringify({
+        rows: [],
+        count: 0,
+        fields: fields.map((field) => field.name),
+        truncated: false,
+      }).length;
+      effectiveBudget = Math.max(0, characterBudget - overhead);
+      overheadCounted = true;
+    }
+
+    if (batch.rows.length === 0) {
+      break;
+    }
+
+    const exhausted = batch.rows.length < requested;
+    let stopped = false;
+    for (const row of batch.rows) {
+      const rowSize = JSON.stringify(row)?.length ?? 0;
+      if (rows.length > 0 && size + rowSize > effectiveBudget) {
+        truncatedBySize = true;
+        stopped = true;
+        break;
+      }
+      rows.push(row);
+      size += rowSize;
+      if (rows.length === limit + 1) {
+        stopped = true;
+        break;
+      }
+    }
+
+    if (stopped || exhausted) {
+      break;
+    }
+  }
+
+  return { rows, fields, truncated: truncatedBySize || rows.length > limit };
+}
+
 export async function query(
   sql: string,
   params?: unknown[],
@@ -124,10 +323,11 @@ export async function query(
     throw new Error(`Query rejected: ${validation.reason}`);
   }
 
-  const pool = getPool(database);
+  const { pool, key } = getPoolForDatabase(database);
   const client = await pool.connect();
 
   try {
+    await ensureRoleAllowed(client, key);
     await client.query('BEGIN TRANSACTION READ ONLY');
     try {
       const timedConfig = {
@@ -154,30 +354,32 @@ export async function query(
 /**
  * Reads at most `limit + 1` rows with a server-side cursor, so the row limit is
  * enforced without rewriting the SQL. The extra row only detects truncation.
+ * Reading also stops at `characterBudget`, so wide rows cannot accumulate
+ * unboundedly in memory before the caller trims the payload.
  */
 export async function queryLimited(
   sql: string,
   params: unknown[] | undefined,
   limit: number,
   database?: string,
+  characterBudget: number = STRUCTURED_CHARACTER_LIMIT,
 ): Promise<LimitedQueryResult> {
   const validation = checkReadOnlySql(sql);
   if (!validation.valid) {
     throw new Error(`Query rejected: ${validation.reason}`);
   }
 
-  const pool = getPool(database);
+  const { pool, key } = getPoolForDatabase(database);
   const client = await pool.connect();
   let cursor: Cursor | undefined;
 
   try {
+    await ensureRoleAllowed(client, key);
     await client.query('BEGIN TRANSACTION READ ONLY');
     cursor = client.query(new Cursor(sql, params ?? []));
-    const { rows, fields } = await readCursor(cursor, limit + 1);
+    const { rows, fields, truncated } = await readCursorLimited(cursor, limit, characterBudget);
     await cursor.close();
     await client.query('COMMIT');
-
-    const truncated = rows.length > limit;
     const limitedRows = truncated ? rows.slice(0, limit) : rows;
 
     return {
@@ -202,4 +404,6 @@ export async function closeAll(): Promise<void> {
     await pool.end();
   }
   pools.clear();
+  checkedPools.clear();
+  pendingRoleChecks.clear();
 }

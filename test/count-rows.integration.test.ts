@@ -63,6 +63,7 @@ integrationTest('postgres_count_rows supports exact and estimated counts', async
   try {
     await admin.query('DROP SCHEMA IF EXISTS phase4_count_schema CASCADE');
     await admin.query('DROP TABLE IF EXISTS phase4_count_probe, phase4_count_unanalyzed CASCADE');
+    await admin.query('DROP TABLE IF EXISTS "order" CASCADE');
     await admin.query('CREATE TABLE phase4_count_probe (id int PRIMARY KEY, status text)');
     await admin.query(
       "INSERT INTO phase4_count_probe (id, status) VALUES (1, 'active'), (2, 'active'), (3, 'inactive')",
@@ -81,7 +82,7 @@ integrationTest('postgres_count_rows supports exact and estimated counts', async
       estimated: false,
       where_clause: null,
     });
-    assert.equal(textOf(exact), "Table 'phase4_count_probe' has 3 row(s).");
+    assert.equal(textOf(exact), "Table 'public.phase4_count_probe' has 3 row(s).");
 
     const filtered = await tools.client.callTool({
       name: 'postgres_count_rows',
@@ -117,7 +118,7 @@ integrationTest('postgres_count_rows supports exact and estimated counts', async
     });
     const qualifiedContent = qualified.structuredContent as CountContent | undefined;
     assert.equal(qualifiedContent?.schema, 'phase4_count_schema');
-    assert.equal(qualifiedContent?.table, 'phase4_count_schema.phase4_count_probe');
+    assert.equal(qualifiedContent?.table, 'phase4_count_probe');
     assert.equal(qualifiedContent?.count, 2);
     assert.equal(
       textOf(qualified),
@@ -145,8 +146,36 @@ integrationTest('postgres_count_rows supports exact and estimated counts', async
     const uppercaseContent = uppercase.structuredContent as CountContent | undefined;
     assert.notEqual(uppercase.isError, true);
     assert.equal(uppercaseContent?.count, 3);
-    assert.equal(uppercaseContent?.table, 'PHASE4_COUNT_PROBE');
+    assert.equal(uppercaseContent?.table, 'phase4_count_probe');
     assert.equal(uppercaseContent?.schema, 'public');
+
+    // Reserved-word table names must work in the exact path (quoted interpolation).
+    await admin.query('CREATE TABLE "order" (id int PRIMARY KEY)');
+    await admin.query('INSERT INTO "order" (id) VALUES (1), (2)');
+    const reserved = await tools.client.callTool({
+      name: 'postgres_count_rows',
+      arguments: { table_name: 'order' },
+    });
+    assert.notEqual(reserved.isError, true);
+    assert.deepEqual(reserved.structuredContent, {
+      table: 'order',
+      schema: 'public',
+      count: 2,
+      estimated: false,
+      where_clause: null,
+    });
+    assert.equal(textOf(reserved), "Table 'public.order' has 2 row(s).");
+
+    const reservedQualified = await tools.client.callTool({
+      name: 'postgres_count_rows',
+      arguments: { table_name: 'public.order' },
+    });
+    const reservedQualifiedContent = reservedQualified.structuredContent as
+      | CountContent
+      | undefined;
+    assert.equal(reservedQualifiedContent?.count, 2);
+    assert.equal(reservedQualifiedContent?.table, 'order');
+    assert.equal(reservedQualifiedContent?.schema, 'public');
 
     const missing = await tools.client.callTool({
       name: 'postgres_count_rows',
@@ -168,6 +197,7 @@ integrationTest('postgres_count_rows supports exact and estimated counts', async
   } finally {
     await admin.query('DROP SCHEMA IF EXISTS phase4_count_schema CASCADE');
     await admin.query('DROP TABLE IF EXISTS phase4_count_probe, phase4_count_unanalyzed CASCADE');
+    await admin.query('DROP TABLE IF EXISTS "order" CASCADE');
     await admin.end();
     await tools.close();
     await closeAll();

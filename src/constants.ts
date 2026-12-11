@@ -1,10 +1,15 @@
 export const CHARACTER_LIMIT = 25000;
+// Keep a small margin below CHARACTER_LIMIT for the one-line summary and
+// the structuredContent wrapper (field names, count, truncated flag).
+export const STRUCTURED_CHARACTER_LIMIT = CHARACTER_LIMIT - 100;
 
 export const DEFAULT_DB_HOST = 'localhost';
 export const DEFAULT_DB_PORT = 5432;
 export const DEFAULT_DB_USER = 'postgres';
 
 export const MAX_POOL_CONNECTIONS = 5;
+// Upper bound on distinct per-database pools cached in this process.
+export const MAX_POOLS = 8;
 export const DEFAULT_STATEMENT_TIMEOUT_MS = 15000;
 export const QUERY_TIMEOUT_MARGIN_MS = 5000;
 export const DEFAULT_CONNECT_TIMEOUT_MS = 10000;
