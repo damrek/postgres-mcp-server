@@ -19,6 +19,9 @@ test('accepts read-only statements', () => {
     'SELECT 1 -- DELETE FROM users',
     'SELECT $$DELETE FROM users$$ AS body',
     '/* SELECT */ SELECT 1',
+    'SELECT updated_at, deleted_flag FROM users',
+    "SELECT 'delete me' AS note",
+    'WITH recent AS (SELECT updated_at FROM users) SELECT * FROM recent',
   ];
   for (const sql of queries) {
     assert.equal(checkReadOnlySql(sql).valid, true, sql);
@@ -69,6 +72,10 @@ test('rejects data-modifying CTEs and EXPLAIN ANALYZE writes', () => {
     'EXPLAIN ANALYZE SELECT * INTO x FROM users',
     'EXPLAIN (ANALYZE true) CREATE TABLE x AS SELECT 1',
     'EXPLAIN CREATE TABLE x AS SELECT 1',
+    'SELECT * FROM (WITH d AS (DELETE FROM users RETURNING *) SELECT * FROM d) s',
+    'SELECT * FROM users WHERE id IN (WITH d AS (DELETE FROM users RETURNING id) SELECT id FROM d)',
+    'SELECT * FROM users WHERE EXISTS (WITH d AS (UPDATE users SET name = $1 RETURNING *) SELECT 1 FROM d)',
+    'EXPLAIN ANALYZE SELECT * FROM (WITH d AS (DELETE FROM users RETURNING *) SELECT * FROM d) s',
   ];
   for (const sql of queries) {
     assert.equal(checkReadOnlySql(sql).valid, false, sql);
