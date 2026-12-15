@@ -3,6 +3,8 @@ const EXPLAINABLE_KEYWORDS = new Set(['SELECT', 'WITH', 'VALUES', 'TABLE']);
 
 const WRITE_KEYWORDS = /\b(INSERT|UPDATE|DELETE|MERGE)\b/i;
 const WITH_KEYWORD = /\bWITH\b/i;
+const DATA_MODIFYING_CTE =
+  /\bAS\s+(?:NOT\s+)?(?:MATERIALIZED\s+)?\(\s*(?:\(\s*)*(?:INSERT|UPDATE|DELETE|MERGE)\b/i;
 const SELECT_INTO = /\bINTO\b/i;
 const LOCKING_CLAUSE = /\bFOR\s+(UPDATE|NO\s+KEY\s+UPDATE|SHARE|KEY\s+SHARE)\b/i;
 const IDENTIFIER_PART = /^[A-Za-z_][A-Za-z0-9_$]*$/;
@@ -120,6 +122,219 @@ function firstWord(text: string): string | undefined {
   return /^\s*([A-Za-z]+)/.exec(text)?.[1]?.toUpperCase();
 }
 
+function skipSpaces(text: string, index: number): number {
+  let cursor = index;
+  while (cursor < text.length && /\s/.test(text[cursor])) {
+    cursor += 1;
+  }
+  return cursor;
+}
+
+function readWord(text: string, index: number): { word: string; end: number } | null {
+  const match = /^[A-Za-z_][A-Za-z0-9_$]*/.exec(text.slice(index));
+  return match ? { word: match[0], end: index + match[0].length } : null;
+}
+
+function skipParenthesized(text: string, index: number): number | null {
+  if (text[index] !== '(') {
+    return null;
+  }
+  let depth = 0;
+  for (let cursor = index; cursor < text.length; cursor += 1) {
+    if (text[cursor] === '(') {
+      depth += 1;
+    } else if (text[cursor] === ')') {
+      depth -= 1;
+      if (depth === 0) {
+        return cursor + 1;
+      }
+    }
+  }
+  return null;
+}
+
+function skipSearchClause(text: string, index: number): number | null {
+  let cursor = skipSpaces(text, index);
+  const mode = readWord(text, cursor);
+  if (!mode || !/^(?:BREADTH|DEPTH)$/i.test(mode.word)) {
+    return null;
+  }
+  cursor = skipSpaces(text, mode.end);
+  const first = readWord(text, cursor);
+  if (!first || first.word.toUpperCase() !== 'FIRST') {
+    return null;
+  }
+  cursor = skipSpaces(text, first.end);
+  const by = readWord(text, cursor);
+  if (!by || by.word.toUpperCase() !== 'BY') {
+    return null;
+  }
+  cursor = skipSpaces(text, by.end);
+  for (;;) {
+    const column = readWord(text, cursor);
+    if (!column) {
+      return null;
+    }
+    cursor = skipSpaces(text, column.end);
+    if (text[cursor] === ',') {
+      cursor = skipSpaces(text, cursor + 1);
+      continue;
+    }
+    break;
+  }
+  const set = readWord(text, cursor);
+  if (!set || set.word.toUpperCase() !== 'SET') {
+    return null;
+  }
+  cursor = skipSpaces(text, set.end);
+  const sequenceColumn = readWord(text, cursor);
+  return sequenceColumn ? sequenceColumn.end : null;
+}
+
+function skipCycleClause(text: string, index: number): number | null {
+  let cursor = skipSpaces(text, index);
+  for (;;) {
+    const column = readWord(text, cursor);
+    if (!column) {
+      return null;
+    }
+    cursor = skipSpaces(text, column.end);
+    if (text[cursor] === ',') {
+      cursor = skipSpaces(text, cursor + 1);
+      continue;
+    }
+    break;
+  }
+  const set = readWord(text, cursor);
+  if (!set || set.word.toUpperCase() !== 'SET') {
+    return null;
+  }
+  cursor = skipSpaces(text, set.end);
+  while (cursor < text.length) {
+    if (text[cursor] === '(') {
+      const afterParens = skipParenthesized(text, cursor);
+      if (afterParens === null) {
+        return null;
+      }
+      cursor = skipSpaces(text, afterParens);
+      continue;
+    }
+    const word = readWord(text, cursor);
+    if (word) {
+      if (word.word.toUpperCase() === 'USING') {
+        cursor = skipSpaces(text, word.end);
+        const pathColumn = readWord(text, cursor);
+        return pathColumn ? pathColumn.end : null;
+      }
+      cursor = skipSpaces(text, word.end);
+      continue;
+    }
+    cursor += 1;
+  }
+  return null;
+}
+
+function parseWithMainCommand(text: string): string | null {
+  let cursor = skipSpaces(text, 0);
+  const withWord = readWord(text, cursor);
+  if (!withWord || withWord.word.toUpperCase() !== 'WITH') {
+    return null;
+  }
+  cursor = skipSpaces(text, withWord.end);
+  let cteName = readWord(text, cursor);
+  if (cteName?.word.toUpperCase() === 'RECURSIVE') {
+    cursor = skipSpaces(text, cteName.end);
+    cteName = readWord(text, cursor);
+  }
+
+  for (;;) {
+    if (!cteName) {
+      return null;
+    }
+    cursor = skipSpaces(text, cteName.end);
+    if (text[cursor] === '(') {
+      const afterColumns = skipParenthesized(text, cursor);
+      if (afterColumns === null) {
+        return null;
+      }
+      cursor = skipSpaces(text, afterColumns);
+    }
+    const asWord = readWord(text, cursor);
+    if (!asWord || asWord.word.toUpperCase() !== 'AS') {
+      return null;
+    }
+    cursor = skipSpaces(text, asWord.end);
+    let modifier = readWord(text, cursor);
+    if (modifier?.word.toUpperCase() === 'NOT') {
+      cursor = skipSpaces(text, modifier.end);
+      modifier = readWord(text, cursor);
+      if (!modifier || modifier.word.toUpperCase() !== 'MATERIALIZED') {
+        return null;
+      }
+      cursor = skipSpaces(text, modifier.end);
+    } else if (modifier?.word.toUpperCase() === 'MATERIALIZED') {
+      cursor = skipSpaces(text, modifier.end);
+    }
+    if (text[cursor] !== '(') {
+      return null;
+    }
+    const afterBody = skipParenthesized(text, cursor);
+    if (afterBody === null) {
+      return null;
+    }
+    cursor = skipSpaces(text, afterBody);
+
+    for (;;) {
+      const clause = readWord(text, cursor);
+      if (!clause) {
+        break;
+      }
+      const upper = clause.word.toUpperCase();
+      if (upper === 'SEARCH') {
+        const afterSearch = skipSearchClause(text, clause.end);
+        if (afterSearch === null) {
+          return null;
+        }
+        cursor = skipSpaces(text, afterSearch);
+      } else if (upper === 'CYCLE') {
+        const afterCycle = skipCycleClause(text, clause.end);
+        if (afterCycle === null) {
+          return null;
+        }
+        cursor = skipSpaces(text, afterCycle);
+      } else {
+        break;
+      }
+    }
+
+    if (text[cursor] === ',') {
+      cursor = skipSpaces(text, cursor + 1);
+      cteName = readWord(text, cursor);
+      continue;
+    }
+    return readWord(text, cursor)?.word ?? null;
+  }
+}
+
+function hasWriteMainCommand(text: string): boolean {
+  const withStart = /(?:^|\()\s*(WITH)\b/gi;
+  let match: RegExpExecArray | null;
+  while ((match = withStart.exec(text)) !== null) {
+    const withIndex = match.index + match[0].length - match[1].length;
+    const mainCommand = parseWithMainCommand(text.slice(withIndex));
+    if (mainCommand === null) {
+      if (WRITE_KEYWORDS.test(text.slice(withIndex))) {
+        return true;
+      }
+      continue;
+    }
+    if (WRITE_KEYWORDS.test(mainCommand)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function skipOptionsClause(text: string): string {
   let cursor = 0;
   while (cursor < text.length && /\s/.test(text[cursor])) {
@@ -226,13 +441,18 @@ export function checkReadOnlySql(sql: string): ValidationResult {
   }
 
   // A data-modifying CTE can be nested in a subquery of a leading SELECT,
-  // so the write-keyword check applies whenever the statement contains WITH,
-  // not only when WITH is the leading keyword.
-  if (WITH_KEYWORD.test(analysed.text) && WRITE_KEYWORDS.test(analysed.text)) {
-    return {
-      valid: false,
-      reason: 'Data-modifying statements are not allowed, including inside CTEs.',
-    };
+  // so the write-keyword check applies whenever the statement contains WITH.
+  // Match write keywords only in statement positions (a CTE body start or a
+  // leading WITH main command), not unquoted column names such as "delete".
+  if (WITH_KEYWORD.test(analysed.text)) {
+    const modifyingCte = DATA_MODIFYING_CTE.test(analysed.text);
+    const writeMainCommand = hasWriteMainCommand(analysed.text);
+    if (modifyingCte || writeMainCommand) {
+      return {
+        valid: false,
+        reason: 'Data-modifying statements are not allowed, including inside CTEs.',
+      };
+    }
   }
 
   if (LOCKING_CLAUSE.test(analysed.text)) {

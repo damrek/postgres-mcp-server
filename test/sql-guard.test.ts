@@ -22,6 +22,12 @@ test('accepts read-only statements', () => {
     'SELECT updated_at, deleted_flag FROM users',
     "SELECT 'delete me' AS note",
     'WITH recent AS (SELECT updated_at FROM users) SELECT * FROM recent',
+    'WITH recent AS (SELECT delete, updated_at FROM flags) SELECT * FROM recent',
+    'WITH recent AS (SELECT delete FROM flags) SELECT delete, update, merge FROM recent',
+    'SELECT * FROM (WITH recent AS (SELECT delete FROM flags) SELECT * FROM recent) s',
+    'WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t',
+    'WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t) SEARCH DEPTH FIRST BY n SET ordercol SELECT * FROM t',
+    'WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t) CYCLE n SET is_cycle USING path SELECT * FROM t',
   ];
   for (const sql of queries) {
     assert.equal(checkReadOnlySql(sql).valid, true, sql);
@@ -79,6 +85,18 @@ test('rejects data-modifying CTEs and EXPLAIN ANALYZE writes', () => {
     'SELECT CASE WHEN EXISTS (WITH d AS (DELETE FROM users RETURNING *) SELECT 1 FROM d) THEN 1 END FROM users',
     'SELECT * FROM users JOIN (WITH d AS (UPDATE users SET name = $1 RETURNING *) SELECT * FROM d) s ON true',
     'EXPLAIN SELECT * FROM (WITH d AS (DELETE FROM users RETURNING *) SELECT * FROM d) s',
+    'WITH ins AS (INSERT INTO users (name) VALUES ($1) RETURNING *) SELECT * FROM ins',
+    'WITH merged AS (MERGE INTO users USING incoming ON true WHEN MATCHED THEN UPDATE SET name = incoming.name RETURNING *) SELECT * FROM merged',
+    'WITH removed AS NOT MATERIALIZED (DELETE FROM users RETURNING *) SELECT * FROM removed',
+    'WITH changed AS MATERIALIZED (UPDATE users SET name = $1 RETURNING *) SELECT * FROM changed',
+    'WITH untouched AS (SELECT 1) INSERT INTO users (name) VALUES ($1)',
+    'WITH untouched AS (SELECT 1) UPDATE users SET name = $1',
+    'WITH untouched AS (SELECT 1) DELETE FROM users',
+    'WITH untouched AS (SELECT 1) MERGE INTO users USING incoming ON true WHEN MATCHED THEN DELETE',
+    'EXPLAIN ANALYZE WITH untouched AS (SELECT 1) DELETE FROM users',
+    'WITH outer_cte AS (WITH inner_cte AS (SELECT 1) DELETE FROM users RETURNING *) SELECT * FROM outer_cte',
+    'SELECT * FROM (WITH d AS (SELECT 1) DELETE FROM users RETURNING *) s',
+    'WITH cte AS ((DELETE FROM users RETURNING *)) SELECT * FROM cte',
   ];
   for (const sql of queries) {
     assert.equal(checkReadOnlySql(sql).valid, false, sql);
