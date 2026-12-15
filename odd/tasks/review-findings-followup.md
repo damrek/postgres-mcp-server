@@ -16,7 +16,7 @@ Forecast: ~420 authored changed lines across T1-T4; running count recorded per c
 
 - T1 (S1, inline, done, commit: pending): preserve search_path for unqualified count_rows names, resolved schema reporting, docs; unit + integration tests.
 - T2 (S2, inline, done, commit: pending): direct session-role match in ROLE_PRIVILEGE_SQL; unit + integration regression tests.
-- T3 (S3, inline, pending, commit: pending): TTL-based role-check cache with shared pending checks and one-time warning; unit tests + docs.
+- T3 (S3, inline, done, commit: pending): TTL-based role-check cache with shared pending checks and one-time warning; unit tests + docs.
 - T4 (S4, inline, pending, commit: pending): positional CTE/write check replacement in sql-guard; unit regression tests.
 
 ## Log
@@ -27,3 +27,4 @@ Forecast: ~420 authored changed lines across T1-T4; running count recorded per c
 - Finding verification: all four findings confirmed against `4694e5b` before edits.
 - T1 done: RED observed on missing `resolveTable` export; unit test passes after change; `npm run lint && npm run typecheck && npm test`: 41 tests, 33 pass, 8 skipped (integration no `TEST_DB_HOST`), 0 fail. Integration search_path case added (dedicated role with `ALTER ROLE ... SET search_path`, unqualified exact + estimate assert custom schema), self-skips without `TEST_DB_HOST`.
 - T2 done: RED observed on missing `ROLE_PRIVILEGE_SQL` export; predicate now matches `current_user::text IN (PRIVILEGED_ROLE_NAMES)` in addition to rolsuper and transitive membership; unit assertion covers every role name and UNION/UNION ALL; integration uses `SET ROLE pg_read_all_data` to assert direct match, self-skips without `TEST_DB_HOST`. Focused db-config + privileged-role tests: 17 tests, 15 pass, 2 skipped, 0 fail; lint/typecheck pass.
+- T3 done: RED observed on missing `ROLE_CHECK_TTL_MS`; added 60s per-pool TTL cache, shared pending checks, failed-check eviction, warning once per pool across rechecks; unit tests cover TTL boundary, concurrency/warning dedupe, failed initial and recheck caching; docs updated (architecture, configuration, README). Focused db-config tests: 18/18 pass; lint/typecheck pass.

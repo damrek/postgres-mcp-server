@@ -8,12 +8,13 @@ import {
   assertNonPrivilegedRole,
   buildPoolConfig,
   closeAll,
+  ensureRoleAllowed,
   getPool,
   poolKeyFor,
   query,
   readCursorLimited,
 } from '../src/db.js';
-import { MAX_POOLS } from '../src/constants.js';
+import { MAX_POOLS, ROLE_CHECK_TTL_MS } from '../src/constants.js';
 
 test('buildPoolConfig applies connection defaults', () => {
   const config = buildPoolConfig({});
@@ -173,6 +174,118 @@ test('ROLE_PRIVILEGE_SQL covers every privileged role and checks the session rol
   assert.match(ROLE_PRIVILEGE_SQL, /WITH RECURSIVE/);
   assert.match(ROLE_PRIVILEGE_SQL, /\bUNION\b/i);
   assert.doesNotMatch(ROLE_PRIVILEGE_SQL, /UNION\s+ALL/i);
+});
+
+test('ensureRoleAllowed caches per pool until ROLE_CHECK_TTL_MS expires', async () => {
+  await closeAll();
+  let now = 1000;
+  let calls = 0;
+  const client = {
+    query: async () => {
+      calls += 1;
+      return { rows: [{ role: 'reader', privileged: false }] };
+    },
+  };
+  try {
+    await ensureRoleAllowed(client, 'db:ttl', { now: () => now });
+    assert.equal(calls, 1);
+    now += ROLE_CHECK_TTL_MS - 1;
+    await ensureRoleAllowed(client, 'db:ttl', { now: () => now });
+    assert.equal(calls, 1);
+    now += 1;
+    await ensureRoleAllowed(client, 'db:ttl', { now: () => now });
+    assert.equal(calls, 2);
+  } finally {
+    await closeAll();
+  }
+});
+
+test('concurrent role checks share one query and one warning per pool', async () => {
+  await closeAll();
+  const originalAllow = process.env.DB_ALLOW_PRIVILEGED_ROLE;
+  const originalError = console.error;
+  const warnings: string[] = [];
+  let now = 0;
+  let calls = 0;
+  let settle: ((value: { rows: unknown[] }) => void) | undefined;
+  const client = {
+    query: () => {
+      calls += 1;
+      return new Promise<{ rows: unknown[] }>((resolve) => {
+        settle = resolve;
+      });
+    },
+  };
+  process.env.DB_ALLOW_PRIVILEGED_ROLE = 'true';
+  console.error = (...args: unknown[]) => {
+    warnings.push(args.map(String).join(' '));
+  };
+  try {
+    const first = ensureRoleAllowed(client, 'db:concurrent', { now: () => now });
+    const second = ensureRoleAllowed(client, 'db:concurrent', { now: () => now });
+    assert.equal(calls, 1);
+    assert.ok(settle);
+    settle({ rows: [{ role: 'postgres', privileged: true }] });
+    await Promise.all([first, second]);
+    assert.equal(calls, 1);
+    assert.equal(warnings.length, 1);
+
+    now = ROLE_CHECK_TTL_MS + 1;
+    const recheck = ensureRoleAllowed(client, 'db:concurrent', { now: () => now });
+    assert.equal(calls, 2);
+    assert.ok(settle);
+    settle({ rows: [{ role: 'postgres', privileged: true }] });
+    await recheck;
+    assert.equal(warnings.length, 1);
+  } finally {
+    console.error = originalError;
+    if (originalAllow === undefined) {
+      delete process.env.DB_ALLOW_PRIVILEGED_ROLE;
+    } else {
+      process.env.DB_ALLOW_PRIVILEGED_ROLE = originalAllow;
+    }
+    await closeAll();
+  }
+});
+
+test('failed role checks are not cached', async () => {
+  await closeAll();
+  let clock = 0;
+  let calls = 0;
+  let fail = true;
+  const client = {
+    query: async () => {
+      calls += 1;
+      if (fail) {
+        throw new Error('role lookup failed');
+      }
+      return { rows: [{ role: 'reader', privileged: false }] };
+    },
+  };
+  try {
+    await assert.rejects(
+      ensureRoleAllowed(client, 'db:fail', { now: () => clock }),
+      /role lookup failed/,
+    );
+    assert.equal(calls, 1);
+    fail = false;
+    await ensureRoleAllowed(client, 'db:fail', { now: () => clock });
+    assert.equal(calls, 2);
+
+    calls = 0;
+    clock = ROLE_CHECK_TTL_MS + 1;
+    fail = true;
+    await assert.rejects(
+      ensureRoleAllowed(client, 'db:fail', { now: () => clock }),
+      /role lookup failed/,
+    );
+    assert.equal(calls, 1);
+    fail = false;
+    await ensureRoleAllowed(client, 'db:fail', { now: () => clock });
+    assert.equal(calls, 2);
+  } finally {
+    await closeAll();
+  }
 });
 
 test('privileged roles are denied unless explicitly allowed', () => {

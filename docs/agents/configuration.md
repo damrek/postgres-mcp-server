@@ -9,4 +9,4 @@ Configuration is environment-only. There is no `.env` loader and no config file.
 | `DB_CONNECT_TIMEOUT`                                      | Connection timeout, integer milliseconds                                                                                               |
 | `DB_ALLOW_PRIVILEGED_ROLE`                                | `true`/`1` allows superusers and members of sensitive built-in roles; unset (default) denies them. Only for disposable local databases |
 
-Defaults live in `src/constants.ts` and `src/db.ts`. `DB_CONNECT_TIMEOUT` and `DB_STATEMENT_TIMEOUT` must be positive integers; invalid values fall back to defaults.
+Defaults live in `src/constants.ts` and `src/db.ts`. `DB_CONNECT_TIMEOUT` and `DB_STATEMENT_TIMEOUT` must be positive integers; invalid values fall back to defaults. Role privilege checks are cached per pool for at most 60 seconds (`ROLE_CHECK_TTL_MS`), and failed checks are not cached.

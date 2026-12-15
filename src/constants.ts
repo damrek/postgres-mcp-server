@@ -10,6 +10,9 @@ export const DEFAULT_DB_USER = 'postgres';
 export const MAX_POOL_CONNECTIONS = 5;
 // Upper bound on distinct per-database pools cached in this process.
 export const MAX_POOLS = 8;
+// A pool's role privilege check is cached for at most this long; a query after
+// the TTL revalidates the connected role's privileges.
+export const ROLE_CHECK_TTL_MS = 60_000;
 export const DEFAULT_STATEMENT_TIMEOUT_MS = 15000;
 export const QUERY_TIMEOUT_MARGIN_MS = 5000;
 export const DEFAULT_CONNECT_TIMEOUT_MS = 10000;

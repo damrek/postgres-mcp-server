@@ -9,6 +9,7 @@ import {
   MAX_POOL_CONNECTIONS,
   MAX_POOLS,
   QUERY_TIMEOUT_MARGIN_MS,
+  ROLE_CHECK_TTL_MS,
   STRUCTURED_CHARACTER_LIMIT,
 } from './constants.js';
 import { checkReadOnlySql } from './sql-guard.js';
@@ -70,10 +71,12 @@ export function buildPoolConfig(env: NodeJS.ProcessEnv = process.env): PoolConfi
 }
 
 const pools = new Map<string, pg.Pool>();
-// Pool keys whose role privilege check already passed (or was explicitly allowed).
-const checkedPools = new Set<string>();
-// In-flight role checks, so concurrent first queries on one pool share a
-// single check (and a single warning) instead of racing the checked set.
+// Pool keys mapped to the last successful role privilege check timestamp.
+const checkedPools = new Map<string, number>();
+// Pool keys already warned about an allowed privileged role.
+const warnedPools = new Set<string>();
+// In-flight role checks, so concurrent queries on one pool share a single
+// check (and a single warning) instead of racing the checked cache.
 const pendingRoleChecks = new Map<string, Promise<void>>();
 
 /**
@@ -188,8 +191,22 @@ export function assertNonPrivilegedRole(
   }
 }
 
-async function ensureRoleAllowed(client: pg.PoolClient, poolKey: string): Promise<void> {
-  if (checkedPools.has(poolKey)) {
+export interface RoleCheckClient {
+  query(sql: string): Promise<{ rows: unknown[] }>;
+}
+
+export interface RoleCheckOptions {
+  now?: () => number;
+}
+
+export async function ensureRoleAllowed(
+  client: RoleCheckClient,
+  poolKey: string,
+  options: RoleCheckOptions = {},
+): Promise<void> {
+  const now = options.now ?? Date.now;
+  const checkedAt = checkedPools.get(poolKey);
+  if (checkedAt !== undefined && now() - checkedAt < ROLE_CHECK_TTL_MS) {
     return;
   }
 
@@ -199,21 +216,27 @@ async function ensureRoleAllowed(client: pg.PoolClient, poolKey: string): Promis
   }
 
   const check = (async (): Promise<void> => {
-    const result = await client.query(ROLE_PRIVILEGE_SQL);
-    const row = result.rows[0] as { role?: unknown; privileged?: unknown } | undefined;
-    const info: RolePrivilegeInfo = {
-      role: typeof row?.role === 'string' ? row.role : '',
-      privileged: row?.privileged === true,
-    };
+    try {
+      const result = await client.query(ROLE_PRIVILEGE_SQL);
+      const row = result.rows[0] as { role?: unknown; privileged?: unknown } | undefined;
+      const info: RolePrivilegeInfo = {
+        role: typeof row?.role === 'string' ? row.role : '',
+        privileged: row?.privileged === true,
+      };
 
-    assertNonPrivilegedRole(info);
-    checkedPools.add(poolKey);
+      assertNonPrivilegedRole(info);
+      checkedPools.set(poolKey, now());
 
-    if (info.privileged) {
-      console.error(
-        `Warning: PostgreSQL role '${info.role}' is privileged and is allowed only ` +
-          'because DB_ALLOW_PRIVILEGED_ROLE=true. Use a dedicated read-only role elsewhere.',
-      );
+      if (info.privileged && !warnedPools.has(poolKey)) {
+        warnedPools.add(poolKey);
+        console.error(
+          `Warning: PostgreSQL role '${info.role}' is privileged and is allowed only ` +
+            'because DB_ALLOW_PRIVILEGED_ROLE=true. Use a dedicated read-only role elsewhere.',
+        );
+      }
+    } catch (error) {
+      checkedPools.delete(poolKey);
+      throw error;
     }
   })();
 
@@ -409,5 +432,6 @@ export async function closeAll(): Promise<void> {
   }
   pools.clear();
   checkedPools.clear();
+  warnedPools.clear();
   pendingRoleChecks.clear();
 }
