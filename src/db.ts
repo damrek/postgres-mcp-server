@@ -139,11 +139,15 @@ export const PRIVILEGED_ROLE_NAMES: readonly string[] = [
 // sensitive role. UNION (not UNION ALL) keeps the recursion finite even if
 // the membership graph contains a cycle. This intentionally over-denies
 // grants made WITH INHERIT FALSE, which is the safe direction here.
-const ROLE_PRIVILEGE_SQL = `
+const PRIVILEGED_ROLE_NAMES_SQL = PRIVILEGED_ROLE_NAMES.map((name) => `'${name}'`).join(', ');
+
+export const ROLE_PRIVILEGE_SQL = `
   SELECT current_user::text AS role,
     EXISTS (
       SELECT 1 FROM pg_roles WHERE rolname = current_user AND rolsuper
-    ) OR EXISTS (
+    )
+    OR current_user::text IN (${PRIVILEGED_ROLE_NAMES_SQL})
+    OR EXISTS (
       WITH RECURSIVE inherited(roleid) AS (
         SELECT membership.roleid
           FROM pg_auth_members membership
@@ -157,7 +161,7 @@ const ROLE_PRIVILEGE_SQL = `
       SELECT 1
         FROM inherited
         JOIN pg_roles granted ON granted.oid = inherited.roleid
-       WHERE granted.rolname IN (${PRIVILEGED_ROLE_NAMES.map((name) => `'${name}'`).join(', ')})
+       WHERE granted.rolname IN (${PRIVILEGED_ROLE_NAMES_SQL})
     ) AS privileged`;
 
 export function allowPrivilegedRole(env: NodeJS.ProcessEnv = process.env): boolean {

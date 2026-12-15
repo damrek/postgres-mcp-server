@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type Cursor from 'pg-cursor';
 import {
+  PRIVILEGED_ROLE_NAMES,
+  ROLE_PRIVILEGE_SQL,
   allowPrivilegedRole,
   assertNonPrivilegedRole,
   buildPoolConfig,
@@ -161,6 +163,16 @@ test('getPool refuses to exceed MAX_POOLS distinct databases', async () => {
   } finally {
     await closeAll();
   }
+});
+
+test('ROLE_PRIVILEGE_SQL covers every privileged role and checks the session role directly', () => {
+  for (const role of PRIVILEGED_ROLE_NAMES) {
+    assert.ok(ROLE_PRIVILEGE_SQL.includes(`'${role}'`), role);
+  }
+  assert.match(ROLE_PRIVILEGE_SQL, /current_user(?:::text)?\s+IN\s*\(/);
+  assert.match(ROLE_PRIVILEGE_SQL, /WITH RECURSIVE/);
+  assert.match(ROLE_PRIVILEGE_SQL, /\bUNION\b/i);
+  assert.doesNotMatch(ROLE_PRIVILEGE_SQL, /UNION\s+ALL/i);
 });
 
 test('privileged roles are denied unless explicitly allowed', () => {
