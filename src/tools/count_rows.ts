@@ -4,19 +4,40 @@ import { query } from '../db.js';
 import { foldUnquotedIdentifier, PUBLIC_SCHEMA, quoteIdentifier } from '../catalog.js';
 import { checkTableName, checkWhereClause } from '../sql-guard.js';
 
-interface ResolvedTable {
-  schema: string;
+export interface ResolvedTable {
+  schema: string | null;
   table: string;
+  target: string;
 }
 
-function resolveTable(tableName: string): ResolvedTable {
+export function resolveTable(tableName: string): ResolvedTable {
   const parts = tableName.split('.');
   // checkTableName rejects quoted names, so this folds unquoted identifiers
   // the same way PostgreSQL does during parsing.
   if (parts.length === 2) {
-    return { schema: foldUnquotedIdentifier(parts[0]), table: foldUnquotedIdentifier(parts[1]) };
+    const schema = foldUnquotedIdentifier(parts[0]);
+    const table = foldUnquotedIdentifier(parts[1]);
+    return {
+      schema,
+      table,
+      target: `${quoteIdentifier(schema)}.${quoteIdentifier(table)}`,
+    };
   }
-  return { schema: PUBLIC_SCHEMA, table: foldUnquotedIdentifier(tableName) };
+  const table = foldUnquotedIdentifier(tableName);
+  return { schema: null, table, target: quoteIdentifier(table) };
+}
+
+async function resolveVisibleSchema(target: string, database?: string): Promise<string | null> {
+  const result = await query(
+    `SELECT n.nspname AS schema
+       FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE c.oid = to_regclass($1)`,
+    [target],
+    database,
+  );
+  const schema = result.rows[0]?.schema;
+  return typeof schema === 'string' ? schema : null;
 }
 
 export function registerCountRows(server: McpServer): void {
@@ -27,7 +48,7 @@ export function registerCountRows(server: McpServer): void {
       description: `Count the total number of rows in a table, with optional WHERE filter.
 
 Args:
-  - table_name (string): Name of the table to count. Use table or schema.table.
+  - table_name (string): Name of the table to count. Use table (resolved via search_path) or schema.table.
   - where_clause (string, optional): WHERE condition without the WHERE keyword (e.g., "status = 'active'" or "age > 18").
   - exact (boolean, optional): When true (default), run COUNT(*) for an exact result. When false, return PostgreSQL's reltuples estimate from pg_class, which is cheap on large tables but requires ANALYZE to be accurate.
   - database (string, optional): Database name. If omitted, uses DB_NAME env var.
@@ -101,24 +122,27 @@ Error Handling:
         }
       }
 
-      const { schema, table } = resolveTable(params.table_name);
+      const resolved = resolveTable(params.table_name);
+      const { table } = resolved;
+      const displaySchema = resolved.schema ?? PUBLIC_SCHEMA;
 
       try {
         if (!params.exact) {
           const estimateLookup = await query(
-            `SELECT c.reltuples::bigint AS estimate
+            `SELECT c.reltuples::bigint AS estimate, n.nspname AS schema
                FROM pg_class c
                JOIN pg_namespace n ON n.oid = c.relnamespace
-              WHERE c.relname = $1
-                AND n.nspname = $2
+              WHERE c.oid = to_regclass($1)
                 AND c.relkind IN ('r', 'p')`,
-            [table, schema],
+            [resolved.target],
             params.database,
           );
 
           if (estimateLookup.rows.length === 0) {
             return {
-              content: [{ type: 'text', text: `Error: Table '${schema}.${table}' not found.` }],
+              content: [
+                { type: 'text', text: `Error: Table '${displaySchema}.${table}' not found.` },
+              ],
               isError: true,
             };
           }
@@ -129,12 +153,18 @@ Error Handling:
               content: [
                 {
                   type: 'text',
-                  text: `Row count estimate is not available for '${schema}.${table}'. Run ANALYZE and retry.`,
+                  text: `Row count estimate is not available for '${displaySchema}.${table}'. Run ANALYZE and retry.`,
                 },
               ],
               isError: true,
             };
           }
+
+          const schema =
+            resolved.schema ??
+            (typeof estimateLookup.rows[0].schema === 'string'
+              ? (estimateLookup.rows[0].schema as string)
+              : PUBLIC_SCHEMA);
 
           return {
             content: [
@@ -153,10 +183,13 @@ Error Handling:
           };
         }
 
-        const qualifiedTable = `${quoteIdentifier(schema)}.${quoteIdentifier(table)}`;
+        const schema =
+          resolved.schema ??
+          (await resolveVisibleSchema(resolved.target, params.database)) ??
+          PUBLIC_SCHEMA;
         const sql = params.where_clause
-          ? `SELECT COUNT(*) as count FROM ${qualifiedTable} WHERE ${params.where_clause}`
-          : `SELECT COUNT(*) as count FROM ${qualifiedTable}`;
+          ? `SELECT COUNT(*) as count FROM ${resolved.target} WHERE ${params.where_clause}`
+          : `SELECT COUNT(*) as count FROM ${resolved.target}`;
 
         const result = await query(sql, undefined, params.database);
         const count = Number(result.rows[0].count);

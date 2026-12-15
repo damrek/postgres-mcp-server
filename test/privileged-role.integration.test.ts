@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { closeAll, query } from '../src/db.js';
+import { ROLE_PRIVILEGE_SQL, closeAll, query } from '../src/db.js';
 import { adminClient, configureTestDb, integrationEnabled } from './test-db.js';
 
 configureTestDb();
@@ -46,6 +46,22 @@ integrationTest('privileged membership through an intermediate role is denied', 
     await admin.query('REVOKE probe_mid_role FROM probe_login_user').catch(() => undefined);
     await admin.query('DROP ROLE IF EXISTS probe_login_user');
     await admin.query('DROP ROLE IF EXISTS probe_mid_role');
+    await admin.end();
+  }
+});
+
+// A session role can itself be one of the privileged built-in roles after
+// ALTER ROLE ... LOGIN; the predicate must match current_user directly.
+integrationTest('privilege query rejects a session role that is itself privileged', async () => {
+  const admin = adminClient();
+  await admin.connect();
+  try {
+    await admin.query('SET ROLE pg_read_all_data');
+    const result = await admin.query(ROLE_PRIVILEGE_SQL);
+    assert.equal(result.rows[0]?.role, 'pg_read_all_data');
+    assert.equal(result.rows[0]?.privileged, true);
+  } finally {
+    await admin.query('RESET ROLE').catch(() => undefined);
     await admin.end();
   }
 });
