@@ -14,10 +14,10 @@ Forecast: ~420 authored changed lines across T1-T4; running count recorded per c
 
 ## Tasks
 
-- T1 (S1, inline, done, commit: pending): preserve search_path for unqualified count_rows names, resolved schema reporting, docs; unit + integration tests.
-- T2 (S2, inline, done, commit: pending): direct session-role match in ROLE_PRIVILEGE_SQL; unit + integration regression tests.
-- T3 (S3, inline, done, commit: pending): TTL-based role-check cache with shared pending checks and one-time warning; unit tests + docs.
-- T4 (S4, inline, done, commit: pending): positional CTE/write check replacement in sql-guard; unit regression tests.
+- T1 (S1, inline, done, commit: 39126e5, style: 1fdb298): preserve search_path for unqualified count_rows names, resolved schema reporting, docs; unit + integration tests.
+- T2 (S2, inline, done, commit: a49b72d): direct session-role match in ROLE_PRIVILEGE_SQL; unit + integration regression tests.
+- T3 (S3, inline, done, commit: 0e1a81d): TTL-based role-check cache with shared pending checks and one-time warning; unit tests + docs.
+- T4 (S4, inline, done, commit: e592cf3): positional CTE/write check replacement in sql-guard; unit regression tests.
 
 ## Log
 
@@ -29,3 +29,4 @@ Forecast: ~420 authored changed lines across T1-T4; running count recorded per c
 - T2 done: RED observed on missing `ROLE_PRIVILEGE_SQL` export; predicate now matches `current_user::text IN (PRIVILEGED_ROLE_NAMES)` in addition to rolsuper and transitive membership; unit assertion covers every role name and UNION/UNION ALL; integration uses `SET ROLE pg_read_all_data` to assert direct match, self-skips without `TEST_DB_HOST`. Focused db-config + privileged-role tests: 17 tests, 15 pass, 2 skipped, 0 fail; lint/typecheck pass.
 - T3 done: RED observed on missing `ROLE_CHECK_TTL_MS`; added 60s per-pool TTL cache, shared pending checks, failed-check eviction, warning once per pool across rechecks; unit tests cover TTL boundary, concurrency/warning dedupe, failed initial and recheck caching; docs updated (architecture, configuration, README). Focused db-config tests: 18/18 pass; lint/typecheck pass.
 - T4 done: RED observed on accepted `WITH` queries using unquoted `delete`/`update`/`merge` columns; replaced flat write-keyword rejection with CTE-body match plus statement-position scanner for every statement-start `WITH` (including nested CTEs), while preserving nested/EXPLAIN/JOIN/multiple-statement checks and adding INSERT/MERGE CTE, top-level WITH writes, MATERIALIZED variants, nested WITH-in-CTE write, extra-parenthesis, and recursive SEARCH/CYCLE tests. Known bound from review-hardening (bare `merge` identifier rejected) resolved; README updated. Focused sql-guard tests 8/8; full `npm run lint && npm run typecheck && npm test`: 46 tests, 37 pass, 9 skipped (integration no `TEST_DB_HOST`), 0 fail; changed-file fmt check passes (pre-existing untracked `docs/plans/review-findings-followup.md` fails global fmt:check and was not modified).
+- Close (2026-12-15): Final `npm run lint && npm run typecheck && npm test` passes: 46 tests, 37 pass, 9 skipped (live PostgreSQL integration cases require `TEST_DB_HOST`), 0 fail. All branch-changed files pass `oxfmt --check`. Live PostgreSQL execution of the integration additions remains unverified in this environment. No push or PR opened (not requested).
