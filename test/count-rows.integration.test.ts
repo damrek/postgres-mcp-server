@@ -59,6 +59,8 @@ integrationTest('postgres_count_rows supports exact and estimated counts', async
   const admin = adminClient();
   await admin.connect();
   const tools = await connectToolClient();
+  const originalUser = process.env.DB_USER;
+  const originalPassword = process.env.DB_PASSWORD;
 
   try {
     await admin.query('DROP SCHEMA IF EXISTS phase4_count_schema CASCADE');
@@ -124,6 +126,60 @@ integrationTest('postgres_count_rows supports exact and estimated counts', async
       textOf(qualified),
       "Table 'phase4_count_schema.phase4_count_probe' has ~2 row(s) (estimate).",
     );
+
+    // Unqualified names resolve through the connected role's search_path.
+    await admin.query('DROP ROLE IF EXISTS phase4_count_reader');
+    await admin.query(
+      "CREATE ROLE phase4_count_reader LOGIN PASSWORD 'phase4_count_password'",
+    );
+    await admin.query('GRANT USAGE ON SCHEMA phase4_count_schema TO phase4_count_reader');
+    await admin.query(
+      'GRANT SELECT ON phase4_count_schema.phase4_count_probe TO phase4_count_reader',
+    );
+    await admin.query(
+      'ALTER ROLE phase4_count_reader SET search_path TO phase4_count_schema, public',
+    );
+    process.env.DB_USER = 'phase4_count_reader';
+    process.env.DB_PASSWORD = 'phase4_count_password';
+    await closeAll();
+
+    const searchPathExact = await tools.client.callTool({
+      name: 'postgres_count_rows',
+      arguments: { table_name: 'phase4_count_probe' },
+    });
+    assert.notEqual(searchPathExact.isError, true);
+    assert.deepEqual(searchPathExact.structuredContent, {
+      table: 'phase4_count_probe',
+      schema: 'phase4_count_schema',
+      count: 2,
+      estimated: false,
+      where_clause: null,
+    });
+    assert.equal(
+      textOf(searchPathExact),
+      "Table 'phase4_count_schema.phase4_count_probe' has 2 row(s).",
+    );
+
+    const searchPathEstimate = await tools.client.callTool({
+      name: 'postgres_count_rows',
+      arguments: { table_name: 'phase4_count_probe', exact: false },
+    });
+    assert.notEqual(searchPathEstimate.isError, true);
+    assert.deepEqual(searchPathEstimate.structuredContent, {
+      table: 'phase4_count_probe',
+      schema: 'phase4_count_schema',
+      count: 2,
+      estimated: true,
+      where_clause: null,
+    });
+    assert.equal(
+      textOf(searchPathEstimate),
+      "Table 'phase4_count_schema.phase4_count_probe' has ~2 row(s) (estimate).",
+    );
+
+    process.env.DB_USER = originalUser;
+    process.env.DB_PASSWORD = originalPassword;
+    await closeAll();
 
     const unsupported = await tools.client.callTool({
       name: 'postgres_count_rows',
@@ -195,9 +251,13 @@ integrationTest('postgres_count_rows supports exact and estimated counts', async
       "Row count estimate is not available for 'public.phase4_count_unanalyzed'. Run ANALYZE and retry.",
     );
   } finally {
+    process.env.DB_USER = originalUser;
+    process.env.DB_PASSWORD = originalPassword;
+    await closeAll().catch(() => undefined);
     await admin.query('DROP SCHEMA IF EXISTS phase4_count_schema CASCADE');
     await admin.query('DROP TABLE IF EXISTS phase4_count_probe, phase4_count_unanalyzed CASCADE');
     await admin.query('DROP TABLE IF EXISTS "order" CASCADE');
+    await admin.query('DROP ROLE IF EXISTS phase4_count_reader');
     await admin.end();
     await tools.close();
     await closeAll();

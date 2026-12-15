@@ -1,0 +1,28 @@
+# Review findings follow-up
+
+Objective: address four follow-up findings from the review of PR #5 (`postgres_count_rows` search_path, direct session privileged-role check, TTL role-check recheck, WITH write-keyword identifier false positives).
+Branch: `fix/review-followup` · Delivery: ask-on-risk (no push/PR requested) · Test runner: `npm run lint && npm run typecheck && npm test` (integration tests self-skip without `TEST_DB_HOST`).
+Route: inline for all tasks (no Writer trigger reason; sequential understood changes on a small file set).
+Forecast: ~420 authored changed lines across T1-T4; running count recorded per commit below.
+
+## Specs
+
+- S1: Unqualified `postgres_count_rows` table names honor the connection `search_path`, while an explicit `schema.table` targets that schema. Identifiers are folded and quoted, and exact/estimated paths and reported schema agree. User decision verbatim: "Finding 1 — `postgres_count_rows` unqualified names: Option A — honor search_path".
+- S2: `ROLE_PRIVILEGE_SQL` treats the session role itself as privileged when `current_user` matches any `PRIVILEGED_ROLE_NAMES` entry, in addition to the superuser check and transitive membership walk. Existing recursive UNION and fail-closed behavior preserved.
+- S3: Role privilege checks are cached per pool for at most `ROLE_CHECK_TTL_MS`; concurrent checks share one pending check and one warning per pool; failed checks are not cached; `closeAll()` clears all role-check state. User decision verbatim: "Finding 3 — role check cached forever: Option B — add TTL recheck".
+- S4: `checkReadOnlySql` rejects data-modifying CTEs wherever they appear (including nested subqueries, EXPLAIN ANALYSIS, and a top-level WITH main command) while accepting read-only WITH queries using unquoted identifiers named `delete`, `update`, or `merge`. SELECT INTO and locking-clause checks unchanged. User decision verbatim: "Finding 4 — `WITH` + write-keyword identifiers: Option A — fix with positional check".
+
+## Tasks
+
+- T1 (S1, inline, done, commit: pending): preserve search_path for unqualified count_rows names, resolved schema reporting, docs; unit + integration tests.
+- T2 (S2, inline, pending, commit: pending): direct session-role match in ROLE_PRIVILEGE_SQL; unit + integration regression tests.
+- T3 (S3, inline, pending, commit: pending): TTL-based role-check cache with shared pending checks and one-time warning; unit tests + docs.
+- T4 (S4, inline, pending, commit: pending): positional CTE/write check replacement in sql-guard; unit regression tests.
+
+## Log
+
+- L1 (2026-12-15): `read @docs/plans/review-findings-followup.md` (plan attached in request; plan base `4694e5b`, worktree clean apart from untracked plan file).
+- L2 (2026-12-15): User decisions verbatim: "Finding 1 — `postgres_count_rows` unqualified names: Option A — honor search_path"; "Finding 3 — role check cached forever: Option B — add TTL recheck"; "Finding 4 — `WITH` + write-keyword identifiers: Option A — fix with positional check".
+- Classification: large (high-risk items 2 security/guard and 3 contracts; cross-file behavior changes with tests/docs); tracking and work-unit commits apply on `fix/review-followup`.
+- Finding verification: all four findings confirmed against `4694e5b` before edits.
+- T1 done: RED observed on missing `resolveTable` export; unit test passes after change; `npm run lint && npm run typecheck && npm test`: 41 tests, 33 pass, 8 skipped (integration no `TEST_DB_HOST`), 0 fail. Integration search_path case added (dedicated role with `ALTER ROLE ... SET search_path`, unqualified exact + estimate assert custom schema), self-skips without `TEST_DB_HOST`.
