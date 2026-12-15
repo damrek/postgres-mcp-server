@@ -129,9 +129,7 @@ integrationTest('postgres_count_rows supports exact and estimated counts', async
 
     // Unqualified names resolve through the connected role's search_path.
     await admin.query('DROP ROLE IF EXISTS phase4_count_reader');
-    await admin.query(
-      "CREATE ROLE phase4_count_reader LOGIN PASSWORD 'phase4_count_password'",
-    );
+    await admin.query("CREATE ROLE phase4_count_reader LOGIN PASSWORD 'phase4_count_password'");
     await admin.query('GRANT USAGE ON SCHEMA phase4_count_schema TO phase4_count_reader');
     await admin.query(
       'GRANT SELECT ON phase4_count_schema.phase4_count_probe TO phase4_count_reader',
