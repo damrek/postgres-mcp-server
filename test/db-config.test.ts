@@ -248,6 +248,41 @@ test('concurrent role checks share one query and one warning per pool', async ()
   }
 });
 
+test('role check re-runs when DB_ALLOW_PRIVILEGED_ROLE policy changes', async () => {
+  await closeAll();
+  const originalAllow = process.env.DB_ALLOW_PRIVILEGED_ROLE;
+  const originalError = console.error;
+  console.error = () => undefined;
+  let now = 1000;
+  let calls = 0;
+  const client = {
+    query: async () => {
+      calls += 1;
+      return { rows: [{ role: 'postgres', privileged: true }] };
+    },
+  };
+  try {
+    process.env.DB_ALLOW_PRIVILEGED_ROLE = 'true';
+    await ensureRoleAllowed(client, 'db:policy', { now: () => now });
+    assert.equal(calls, 1);
+
+    delete process.env.DB_ALLOW_PRIVILEGED_ROLE;
+    await assert.rejects(
+      ensureRoleAllowed(client, 'db:policy', { now: () => now }),
+      /Refusing to run queries as privileged PostgreSQL role 'postgres'/,
+    );
+    assert.equal(calls, 2);
+  } finally {
+    console.error = originalError;
+    if (originalAllow === undefined) {
+      delete process.env.DB_ALLOW_PRIVILEGED_ROLE;
+    } else {
+      process.env.DB_ALLOW_PRIVILEGED_ROLE = originalAllow;
+    }
+    await closeAll();
+  }
+});
+
 test('failed role checks are not cached', async () => {
   await closeAll();
   let clock = 0;

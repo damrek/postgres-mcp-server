@@ -71,9 +71,11 @@ export function buildPoolConfig(env: NodeJS.ProcessEnv = process.env): PoolConfi
 }
 
 const pools = new Map<string, pg.Pool>();
-// Pool keys mapped to the last successful role privilege check timestamp.
+// Policy-scoped pool keys mapped to the last successful role privilege check
+// timestamp. Including the privileged-role policy ensures a change to
+// DB_ALLOW_PRIVILEGED_ROLE invalidates a cached check within ROLE_CHECK_TTL_MS.
 const checkedPools = new Map<string, number>();
-// Pool keys already warned about an allowed privileged role.
+// Policy-scoped pool keys already warned about an allowed privileged role.
 const warnedPools = new Set<string>();
 // In-flight role checks, so concurrent queries on one pool share a single
 // check (and a single warning) instead of racing the checked cache.
@@ -199,18 +201,23 @@ export interface RoleCheckOptions {
   now?: () => number;
 }
 
+function roleCheckCacheKey(poolKey: string): string {
+  return `${poolKey}|${allowPrivilegedRole() ? 'privileged-allowed' : 'privileged-denied'}`;
+}
+
 export async function ensureRoleAllowed(
   client: RoleCheckClient,
   poolKey: string,
   options: RoleCheckOptions = {},
 ): Promise<void> {
   const now = options.now ?? Date.now;
-  const checkedAt = checkedPools.get(poolKey);
+  const cacheKey = roleCheckCacheKey(poolKey);
+  const checkedAt = checkedPools.get(cacheKey);
   if (checkedAt !== undefined && now() - checkedAt < ROLE_CHECK_TTL_MS) {
     return;
   }
 
-  const pending = pendingRoleChecks.get(poolKey);
+  const pending = pendingRoleChecks.get(cacheKey);
   if (pending) {
     return pending;
   }
@@ -225,26 +232,26 @@ export async function ensureRoleAllowed(
       };
 
       assertNonPrivilegedRole(info);
-      checkedPools.set(poolKey, now());
+      checkedPools.set(cacheKey, now());
 
-      if (info.privileged && !warnedPools.has(poolKey)) {
-        warnedPools.add(poolKey);
+      if (info.privileged && !warnedPools.has(cacheKey)) {
+        warnedPools.add(cacheKey);
         console.error(
           `Warning: PostgreSQL role '${info.role}' is privileged and is allowed only ` +
             'because DB_ALLOW_PRIVILEGED_ROLE=true. Use a dedicated read-only role elsewhere.',
         );
       }
     } catch (error) {
-      checkedPools.delete(poolKey);
+      checkedPools.delete(cacheKey);
       throw error;
     }
   })();
 
-  pendingRoleChecks.set(poolKey, check);
+  pendingRoleChecks.set(cacheKey, check);
   try {
     await check;
   } finally {
-    pendingRoleChecks.delete(poolKey);
+    pendingRoleChecks.delete(cacheKey);
   }
 }
 
