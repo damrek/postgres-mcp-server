@@ -15,13 +15,14 @@ S4. `src/tools/count_rows.ts` must reject `where_clause: ''` with `"Error: WHERE
 
 ## Tasks
 
-T1 (S1-S2, inline): add RED tests in `test/sql-guard.test.ts`, then fix `\r` comment termination and structural WITH main-command parsing in `src/sql-guard.ts`.
-T2 (S3, inline): add RED test in `test/db-config.test.ts`, then scope the role-check cache key by effective privileged-role policy in `src/db.ts`.
-T3 (S4, inline): add RED integration assertion in `test/count-rows.integration.test.ts`, then validate `where_clause !== undefined` in `src/tools/count_rows.ts`.
-T4 (all, inline): run full verification including live PostgreSQL integration suite and close the feature.
+T1 (S1-S2, inline, `327921b`): RED in `test/sql-guard.test.ts` → GREEN with `findLineEnd` (`\n`/`\r`) and structural WITH parsing supporting blanked quoted CTE names + statement-position fallback in `src/sql-guard.ts`.
+T2 (S3, inline, `c3bbaa7`): RED in `test/db-config.test.ts` → GREEN with policy-scoped `roleCheckCacheKey` in `src/db.ts`.
+T3 (S4, inline, `2f1fc37`): RED in `test/count-rows.integration.test.ts` → GREEN with `where_clause !== undefined` validation in `src/tools/count_rows.ts`.
+T4 (all, inline): full verification including live PostgreSQL 17 integration suite; closed.
 
 ## Log
 
 L1: "Draft a curated plan to address a codebase improvement. Add tests to catch edge-cases to fix potential errors but avoid to adapt the codebase to pass the tests. Before any modification show me the plan."
 L2 (2026-12-23): Plan presented with four phases; user approved "phases 1 and 2" (S1-S4 above). No test assertions are relaxed and no production code special-cases test inputs; fixes target root causes.
 L3 (2026-12-23): RDD is off globally (`gentle-ai review mode status`); ordinary verification applies. Local Docker daemon and `postgres:17` image are available for the integration suite.
+L4 (2026-12-23): Verified live PostgreSQL 17 splits `SELECT 1 -- c\r; DELETE FROM cr_probe` into two commands, confirming `\r` comment termination. RED run with `TEST_DB_*` → 5 failing tests covering S1-S4; GREEN → 47 pass, 0 fail, 0 skipped. `npm run lint && npm run typecheck && npm run fmt:check && npm run build` all pass. Three work-unit commits on `fix/readonly-guard-edge-cases`; no push/PR (user-owned).
