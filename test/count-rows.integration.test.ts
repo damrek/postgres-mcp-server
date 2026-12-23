@@ -193,6 +193,13 @@ integrationTest('postgres_count_rows supports exact and estimated counts', async
     assert.equal(emptyWhere.isError, true);
     assert.equal(textOf(emptyWhere), 'Error: exact=false does not support where_clause.');
 
+    const emptyExactWhere = await tools.client.callTool({
+      name: 'postgres_count_rows',
+      arguments: { table_name: 'phase4_count_probe', exact: true, where_clause: '' },
+    });
+    assert.equal(emptyExactWhere.isError, true);
+    assert.equal(textOf(emptyExactWhere), 'Error: WHERE clause is empty.');
+
     const uppercase = await tools.client.callTool({
       name: 'postgres_count_rows',
       arguments: { table_name: 'PHASE4_COUNT_PROBE', exact: false },

@@ -2,6 +2,10 @@ const ALLOWED_LEADING_KEYWORDS = new Set(['SELECT', 'WITH', 'TABLE', 'VALUES', '
 const EXPLAINABLE_KEYWORDS = new Set(['SELECT', 'WITH', 'VALUES', 'TABLE']);
 
 const WRITE_KEYWORDS = /\b(INSERT|UPDATE|DELETE|MERGE)\b/i;
+// Write keywords at a statement-start boundary (start of text, after a
+// separator, or after a CTE/subquery parenthesis), used only when a WITH
+// statement cannot be parsed structurally.
+const STATEMENT_WRITE_KEYWORD = /(?:^|[;()])[\s]*(?:INSERT|UPDATE|DELETE|MERGE)\b/i;
 const WITH_KEYWORD = /\bWITH\b/i;
 const DATA_MODIFYING_CTE =
   /\bAS\s+(?:NOT\s+)?(?:MATERIALIZED\s+)?\(\s*(?:\(\s*)*(?:INSERT|UPDATE|DELETE|MERGE)\b/i;
@@ -10,6 +14,22 @@ const LOCKING_CLAUSE = /\bFOR\s+(UPDATE|NO\s+KEY\s+UPDATE|SHARE|KEY\s+SHARE)\b/i
 const IDENTIFIER_PART = /^[A-Za-z_][A-Za-z0-9_$]*$/;
 
 export type ValidationResult = { valid: true } | { valid: false; reason: string };
+
+/**
+ * PostgreSQL ends `--` line comments at either LF or CR (scan.l:
+ * `newline [\n\r]`). Return the earliest terminator at or after `from`.
+ */
+function findLineEnd(sql: string, from: number): number {
+  const lf = sql.indexOf('\n', from);
+  const cr = sql.indexOf('\r', from);
+  if (lf === -1) {
+    return cr;
+  }
+  if (cr === -1) {
+    return lf;
+  }
+  return Math.min(lf, cr);
+}
 
 function isEscapeStringStart(sql: string, quoteIndex: number): boolean {
   if (quoteIndex === 0) {
@@ -38,7 +58,7 @@ function stripLiteralsAndComments(sql: string): string | null {
     const next = sql[index + 1];
 
     if (char === '-' && next === '-') {
-      const lineEnd = sql.indexOf('\n', index + 2);
+      const lineEnd = findLineEnd(sql, index + 2);
       const stop = lineEnd === -1 ? sql.length : lineEnd;
       output.push(' '.repeat(stop - index));
       index = stop;
@@ -248,10 +268,11 @@ function parseWithMainCommand(text: string): string | null {
   }
 
   for (;;) {
-    if (!cteName) {
-      return null;
+    // A quoted CTE name is blanked to spaces by stripLiteralsAndComments, so
+    // no word precedes the optional column list or AS keyword.
+    if (cteName) {
+      cursor = skipSpaces(text, cteName.end);
     }
-    cursor = skipSpaces(text, cteName.end);
     if (text[cursor] === '(') {
       const afterColumns = skipParenthesized(text, cursor);
       if (afterColumns === null) {
@@ -321,9 +342,10 @@ function hasWriteMainCommand(text: string): boolean {
   let match: RegExpExecArray | null;
   while ((match = withStart.exec(text)) !== null) {
     const withIndex = match.index + match[0].length - match[1].length;
-    const mainCommand = parseWithMainCommand(text.slice(withIndex));
+    const suffix = text.slice(withIndex);
+    const mainCommand = parseWithMainCommand(suffix);
     if (mainCommand === null) {
-      if (WRITE_KEYWORDS.test(text.slice(withIndex))) {
+      if (STATEMENT_WRITE_KEYWORD.test(suffix)) {
         return true;
       }
       continue;

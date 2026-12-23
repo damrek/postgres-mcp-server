@@ -17,6 +17,7 @@ test('accepts read-only statements', () => {
     "SELECT 'a;b' AS value",
     "SELECT E'It\\'s a; test' AS value",
     'SELECT 1 -- DELETE FROM users',
+    'SELECT 1 -- c\r',
     'SELECT $$DELETE FROM users$$ AS body',
     '/* SELECT */ SELECT 1',
     'SELECT updated_at, deleted_flag FROM users',
@@ -28,6 +29,8 @@ test('accepts read-only statements', () => {
     'WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t WHERE n < 3) SELECT * FROM t',
     'WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t) SEARCH DEPTH FIRST BY n SET ordercol SELECT * FROM t',
     'WITH RECURSIVE t(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM t) CYCLE n SET is_cycle USING path SELECT * FROM t',
+    'WITH "recent" AS (SELECT delete FROM flags) SELECT * FROM "recent"',
+    'WITH RECURSIVE "recent" AS (SELECT delete FROM flags) SELECT * FROM "recent"',
   ];
   for (const sql of queries) {
     assert.equal(checkReadOnlySql(sql).valid, true, sql);
@@ -62,6 +65,8 @@ test('rejects multiple statements', () => {
     'SELECT 1; DELETE FROM users',
     'SELECT 1; SET default_transaction_read_only = off',
     'SELECT 1; SELECT 2',
+    'SELECT 1 -- c\r; DELETE FROM users',
+    'SELECT 1 -- c\r; SELECT 2',
   ];
   for (const sql of queries) {
     assert.equal(checkReadOnlySql(sql).valid, false, sql);
@@ -97,6 +102,8 @@ test('rejects data-modifying CTEs and EXPLAIN ANALYZE writes', () => {
     'WITH outer_cte AS (WITH inner_cte AS (SELECT 1) DELETE FROM users RETURNING *) SELECT * FROM outer_cte',
     'SELECT * FROM (WITH d AS (SELECT 1) DELETE FROM users RETURNING *) s',
     'WITH cte AS ((DELETE FROM users RETURNING *)) SELECT * FROM cte',
+    'WITH "recent" AS (DELETE FROM flags RETURNING *) SELECT * FROM "recent"',
+    'WITH "recent" AS (WITH inner_cte AS (SELECT 1) DELETE FROM flags RETURNING *) SELECT * FROM "recent"',
   ];
   for (const sql of queries) {
     assert.equal(checkReadOnlySql(sql).valid, false, sql);
@@ -152,8 +159,10 @@ test('validates where clauses', () => {
   assert.equal(checkWhereClause("name = E'It\\'s; x'").valid, true);
   assert.equal(checkWhereClause("created_at > now() - interval '1 day'").valid, true);
   assert.equal(checkWhereClause('1=1 -- trailing comment').valid, true);
+  assert.equal(checkWhereClause('1=1 -- c\r').valid, true);
   const invalidClauses = [
     '',
+    '1=1 -- c\r; DELETE FROM users',
     '1=1; DELETE FROM users',
     "name = 'x'; SET default_transaction_read_only = off",
     '1=1; DROP TABLE users',

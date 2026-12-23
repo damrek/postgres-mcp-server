@@ -112,7 +112,7 @@ Error Handling:
         };
       }
 
-      if (params.where_clause) {
+      if (params.where_clause !== undefined) {
         const clauseValidation = checkWhereClause(params.where_clause);
         if (!clauseValidation.valid) {
           return {
@@ -187,9 +187,10 @@ Error Handling:
           resolved.schema ??
           (await resolveVisibleSchema(resolved.target, params.database)) ??
           PUBLIC_SCHEMA;
-        const sql = params.where_clause
-          ? `SELECT COUNT(*) as count FROM ${resolved.target} WHERE ${params.where_clause}`
-          : `SELECT COUNT(*) as count FROM ${resolved.target}`;
+        const sql =
+          params.where_clause !== undefined
+            ? `SELECT COUNT(*) as count FROM ${resolved.target} WHERE ${params.where_clause}`
+            : `SELECT COUNT(*) as count FROM ${resolved.target}`;
 
         const result = await query(sql, undefined, params.database);
         const count = Number(result.rows[0].count);
@@ -206,7 +207,7 @@ Error Handling:
             schema,
             count,
             estimated: false,
-            where_clause: params.where_clause || null,
+            where_clause: params.where_clause ?? null,
           },
         };
       } catch (error) {
