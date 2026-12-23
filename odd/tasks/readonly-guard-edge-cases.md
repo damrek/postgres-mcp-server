@@ -1,0 +1,27 @@
+# Read-only guard edge cases
+
+Objective: fix four edge-case defects in the read-only SQL guard, role-policy cache, and `postgres_count_rows` validation using test-first RED -> GREEN, asserting external contracts rather than current implementation behavior.
+Branch: `fix/readonly-guard-edge-cases` · Delivery: work-unit commits · Runner: `npm run lint && npm run typecheck && npm test` (plus live `TEST_DB_*` container suite)
+
+## Specs
+
+S1. `src/sql-guard.ts` must treat `\r` as a line terminator for `--` comments, matching PostgreSQL's lexer (`newline [\n\r]`), so `SELECT 1 -- c\r; DELETE FROM users` and `where_clause: '1=1 -- c\r; DELETE FROM users'` are rejected; trailing `\r` comments on valid read-only SQL remain accepted.
+
+S2. `src/sql-guard.ts` must accept read-only queries with quoted CTE names and write-keyword column identifiers, e.g. `WITH "recent" AS (SELECT delete FROM flags) SELECT * FROM "recent"`, while still rejecting `WITH "recent" AS (DELETE FROM flags RETURNING *) SELECT * FROM "recent"` and nested data-modifying CTEs.
+
+S3. `src/db.ts` `ensureRoleAllowed` must re-run the role privilege check when `DB_ALLOW_PRIVILEGED_ROLE` changes, even within `ROLE_CHECK_TTL_MS`; a privileged role allowed under `DB_ALLOW_PRIVILEGED_ROLE=true` must be refused immediately after the env var is unset.
+
+S4. `src/tools/count_rows.ts` must reject `where_clause: ''` with `"Error: WHERE clause is empty."` on the `exact: true` path, consistent with `exact: false` and `checkWhereClause`.
+
+## Tasks
+
+T1 (S1-S2, inline): add RED tests in `test/sql-guard.test.ts`, then fix `\r` comment termination and structural WITH main-command parsing in `src/sql-guard.ts`.
+T2 (S3, inline): add RED test in `test/db-config.test.ts`, then scope the role-check cache key by effective privileged-role policy in `src/db.ts`.
+T3 (S4, inline): add RED integration assertion in `test/count-rows.integration.test.ts`, then validate `where_clause !== undefined` in `src/tools/count_rows.ts`.
+T4 (all, inline): run full verification including live PostgreSQL integration suite and close the feature.
+
+## Log
+
+L1: "Draft a curated plan to address a codebase improvement. Add tests to catch edge-cases to fix potential errors but avoid to adapt the codebase to pass the tests. Before any modification show me the plan."
+L2 (2026-12-23): Plan presented with four phases; user approved "phases 1 and 2" (S1-S4 above). No test assertions are relaxed and no production code special-cases test inputs; fixes target root causes.
+L3 (2026-12-23): RDD is off globally (`gentle-ai review mode status`); ordinary verification applies. Local Docker daemon and `postgres:17` image are available for the integration suite.
