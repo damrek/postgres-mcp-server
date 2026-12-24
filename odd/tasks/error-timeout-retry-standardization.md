@@ -38,3 +38,4 @@ L3: response.ts err() now emits structured error content { code, message, catego
 L4: constants.ts centralizes timeouts and adds DEFAULT_MAX_RETRIES / DEFAULT_RETRY_BASE_DELAY_MS (retries off by default)
 L5: db.ts wraps query() and queryLimited() with exponential-backoff retry for transient failures only; guard rejections use validationError
 L6: added test/errors.test.ts (classification, structured errors, retry behavior); typecheck, lint, and full suite pass
+L7: all tasks committed as b63eb09 (feat: standardize error handling, timeouts, and retries)
