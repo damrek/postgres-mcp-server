@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { query } from '../db.js';
-import { PUBLIC_SCHEMA, resolveSchemaName } from '../catalog.js';
+import { listTables } from '../services/list_tables.js';
+import { ok, err } from '../response.js';
 
 export function registerListTables(server: McpServer): void {
   server.registerTool(
@@ -28,7 +28,7 @@ Error Handling:
         schema: z
           .string()
           .min(1)
-          .default(PUBLIC_SCHEMA)
+          .default('public')
           .describe(
             'Schema to list tables from (default: public; unquoted names fold to lowercase, double-quote mixed-case names)',
           ),
@@ -51,44 +51,15 @@ Error Handling:
     },
     async (params) => {
       try {
-        const schema = await resolveSchemaName(params.schema, params.database);
-        if (!schema) {
-          return {
-            content: [{ type: 'text', text: `Error: Schema '${params.schema}' does not exist.` }],
-            isError: true,
-          };
-        }
+        const result = await listTables(params.schema, params.database);
 
-        const result = await query(
-          'SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY table_name',
-          [schema],
-          params.database,
-        );
-        const tables = result.rows.map((r) => r.table_name as string);
-
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Found ${tables.length} table(s) in '${schema}'.`,
-            },
-          ],
-          structuredContent: {
-            tables,
-            schema,
-            database: params.database || process.env.DB_NAME,
-          },
-        };
+        return ok(`Found ${result.tables.length} table(s) in '${result.schema}'.`, {
+          tables: result.tables,
+          schema: result.schema,
+          database: result.database || process.env.DB_NAME,
+        });
       } catch (error) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Error listing tables: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-          isError: true,
-        };
+        return err(error);
       }
     },
   );

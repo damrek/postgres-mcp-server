@@ -5,6 +5,8 @@ import {
   DEFAULT_DB_HOST,
   DEFAULT_DB_PORT,
   DEFAULT_DB_USER,
+  DEFAULT_MAX_RETRIES,
+  DEFAULT_RETRY_BASE_DELAY_MS,
   DEFAULT_STATEMENT_TIMEOUT_MS,
   MAX_POOL_CONNECTIONS,
   MAX_POOLS,
@@ -13,6 +15,7 @@ import {
   STRUCTURED_CHARACTER_LIMIT,
 } from './constants.js';
 import { checkReadOnlySql } from './sql-guard.js';
+import { classifyError, validationError } from './errors.js';
 
 const { Pool } = pg;
 
@@ -347,42 +350,78 @@ export async function readCursorLimited(
   return { rows, fields, truncated: truncatedBySize || rows.length > limit };
 }
 
+/**
+ * Retries an idempotent read-only operation for transient failures only
+ * (connection failures, statement timeouts). Non-transient errors and exhausted
+ * retries surface immediately. Defaults to zero retries so current behavior is
+ * unchanged unless DB_MAX_RETRIES is opted into.
+ */
+export async function withRetry<T>(operation: () => Promise<T>): Promise<T> {
+  const maxRetries = positiveInteger(process.env.DB_MAX_RETRIES, DEFAULT_MAX_RETRIES);
+  if (maxRetries <= 0) {
+    return operation();
+  }
+
+  const baseDelay = positiveInteger(
+    process.env.DB_RETRY_BASE_DELAY_MS,
+    DEFAULT_RETRY_BASE_DELAY_MS,
+  );
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await operation();
+    } catch (error) {
+      lastError = error;
+      const mcperror = classifyError(error);
+      if (!mcperror.retryable || attempt === maxRetries) {
+        throw mcperror;
+      }
+      const delay = baseDelay * Math.pow(2, attempt);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  throw lastError;
+}
+
 export async function query(
   sql: string,
   params?: unknown[],
   database?: string,
 ): Promise<QueryResult> {
-  const validation = checkReadOnlySql(sql);
-  if (!validation.valid) {
-    throw new Error(`Query rejected: ${validation.reason}`);
-  }
-
-  const { pool, key } = getPoolForDatabase(database);
-  const client = await pool.connect();
-
-  try {
-    await ensureRoleAllowed(client, key);
-    await client.query('BEGIN TRANSACTION READ ONLY');
-    try {
-      const timedConfig = {
-        text: sql,
-        values: params,
-        query_timeout: statementTimeoutMs() + QUERY_TIMEOUT_MARGIN_MS,
-      } as pg.QueryConfig & { query_timeout: number };
-      const result = await client.query(timedConfig);
-      await client.query('COMMIT');
-      return {
-        rows: result.rows,
-        rowCount: result.rowCount,
-        fields: result.fields,
-      };
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
+  return withRetry(async () => {
+    const validation = checkReadOnlySql(sql);
+    if (!validation.valid) {
+      throw validationError(validation.reason);
     }
-  } finally {
-    client.release();
-  }
+
+    const { pool, key } = getPoolForDatabase(database);
+    const client = await pool.connect();
+
+    try {
+      await ensureRoleAllowed(client, key);
+      await client.query('BEGIN TRANSACTION READ ONLY');
+      try {
+        const timedConfig = {
+          text: sql,
+          values: params,
+          query_timeout: statementTimeoutMs() + QUERY_TIMEOUT_MARGIN_MS,
+        } as pg.QueryConfig & { query_timeout: number };
+        const result = await client.query(timedConfig);
+        await client.query('COMMIT');
+        return {
+          rows: result.rows,
+          rowCount: result.rowCount,
+          fields: result.fields,
+        };
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw error;
+      }
+    } finally {
+      client.release();
+    }
+  });
 }
 
 /**
@@ -398,39 +437,41 @@ export async function queryLimited(
   database?: string,
   characterBudget: number = STRUCTURED_CHARACTER_LIMIT,
 ): Promise<LimitedQueryResult> {
-  const validation = checkReadOnlySql(sql);
-  if (!validation.valid) {
-    throw new Error(`Query rejected: ${validation.reason}`);
-  }
-
-  const { pool, key } = getPoolForDatabase(database);
-  const client = await pool.connect();
-  let cursor: Cursor | undefined;
-
-  try {
-    await ensureRoleAllowed(client, key);
-    await client.query('BEGIN TRANSACTION READ ONLY');
-    cursor = client.query(new Cursor(sql, params ?? []));
-    const { rows, fields, truncated } = await readCursorLimited(cursor, limit, characterBudget);
-    await cursor.close();
-    await client.query('COMMIT');
-    const limitedRows = truncated ? rows.slice(0, limit) : rows;
-
-    return {
-      rows: limitedRows,
-      rowCount: limitedRows.length,
-      fields,
-      truncated,
-    };
-  } catch (error) {
-    if (cursor) {
-      await cursor.close().catch(() => undefined);
+  return withRetry(async () => {
+    const validation = checkReadOnlySql(sql);
+    if (!validation.valid) {
+      throw validationError(validation.reason);
     }
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw error;
-  } finally {
-    client.release();
-  }
+
+    const { pool, key } = getPoolForDatabase(database);
+    const client = await pool.connect();
+    let cursor: Cursor | undefined;
+
+    try {
+      await ensureRoleAllowed(client, key);
+      await client.query('BEGIN TRANSACTION READ ONLY');
+      cursor = client.query(new Cursor(sql, params ?? []));
+      const { rows, fields, truncated } = await readCursorLimited(cursor, limit, characterBudget);
+      await cursor.close();
+      await client.query('COMMIT');
+      const limitedRows = truncated ? rows.slice(0, limit) : rows;
+
+      return {
+        rows: limitedRows,
+        rowCount: limitedRows.length,
+        fields,
+        truncated,
+      };
+    } catch (error) {
+      if (cursor) {
+        await cursor.close().catch(() => undefined);
+      }
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  });
 }
 
 export async function closeAll(): Promise<void> {

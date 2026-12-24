@@ -16,3 +16,7 @@ export const ROLE_CHECK_TTL_MS = 60_000;
 export const DEFAULT_STATEMENT_TIMEOUT_MS = 15000;
 export const QUERY_TIMEOUT_MARGIN_MS = 5000;
 export const DEFAULT_CONNECT_TIMEOUT_MS = 10000;
+// Retries are off by default; opt in via DB_MAX_RETRIES / DB_RETRY_BASE_DELAY_MS.
+// Read-only queries are idempotent, so retrying transient failures is safe.
+export const DEFAULT_MAX_RETRIES = 0;
+export const DEFAULT_RETRY_BASE_DELAY_MS = 500;

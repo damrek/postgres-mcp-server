@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveTable } from '../src/tools/count_rows.js';
+import { resolveTable } from '../src/services/count_rows.js';
 
 test('resolveTable preserves search_path for unqualified names and quotes folded identifiers', () => {
   assert.deepEqual(resolveTable('users'), {

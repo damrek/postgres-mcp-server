@@ -1,44 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { query } from '../db.js';
-import { foldUnquotedIdentifier, PUBLIC_SCHEMA, quoteIdentifier } from '../catalog.js';
-import { checkTableName, checkWhereClause } from '../sql-guard.js';
-
-export interface ResolvedTable {
-  schema: string | null;
-  table: string;
-  target: string;
-}
-
-export function resolveTable(tableName: string): ResolvedTable {
-  const parts = tableName.split('.');
-  // checkTableName rejects quoted names, so this folds unquoted identifiers
-  // the same way PostgreSQL does during parsing.
-  if (parts.length === 2) {
-    const schema = foldUnquotedIdentifier(parts[0]);
-    const table = foldUnquotedIdentifier(parts[1]);
-    return {
-      schema,
-      table,
-      target: `${quoteIdentifier(schema)}.${quoteIdentifier(table)}`,
-    };
-  }
-  const table = foldUnquotedIdentifier(tableName);
-  return { schema: null, table, target: quoteIdentifier(table) };
-}
-
-async function resolveVisibleSchema(target: string, database?: string): Promise<string | null> {
-  const result = await query(
-    `SELECT n.nspname AS schema
-       FROM pg_class c
-       JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE c.oid = to_regclass($1)`,
-    [target],
-    database,
-  );
-  const schema = result.rows[0]?.schema;
-  return typeof schema === 'string' ? schema : null;
-}
+import { countRows } from '../services/count_rows.js';
+import { ok, err } from '../response.js';
 
 export function registerCountRows(server: McpServer): void {
   server.registerTool(
@@ -97,129 +60,27 @@ Error Handling:
       },
     },
     async (params) => {
-      const tableValidation = checkTableName(params.table_name);
-      if (!tableValidation.valid) {
-        return {
-          content: [{ type: 'text', text: `Error: ${tableValidation.reason}` }],
-          isError: true,
-        };
-      }
-
-      if (!params.exact && params.where_clause !== undefined) {
-        return {
-          content: [{ type: 'text', text: 'Error: exact=false does not support where_clause.' }],
-          isError: true,
-        };
-      }
-
-      if (params.where_clause !== undefined) {
-        const clauseValidation = checkWhereClause(params.where_clause);
-        if (!clauseValidation.valid) {
-          return {
-            content: [{ type: 'text', text: `Error: ${clauseValidation.reason}` }],
-            isError: true,
-          };
-        }
-      }
-
-      const resolved = resolveTable(params.table_name);
-      const { table } = resolved;
-      const displaySchema = resolved.schema ?? PUBLIC_SCHEMA;
-
       try {
-        if (!params.exact) {
-          const estimateLookup = await query(
-            `SELECT c.reltuples::bigint AS estimate, n.nspname AS schema
-               FROM pg_class c
-               JOIN pg_namespace n ON n.oid = c.relnamespace
-              WHERE c.oid = to_regclass($1)
-                AND c.relkind IN ('r', 'p')`,
-            [resolved.target],
-            params.database,
-          );
+        const result = await countRows(
+          params.table_name,
+          params.where_clause,
+          params.exact,
+          params.database,
+        );
 
-          if (estimateLookup.rows.length === 0) {
-            return {
-              content: [
-                { type: 'text', text: `Error: Table '${displaySchema}.${table}' not found.` },
-              ],
-              isError: true,
-            };
-          }
+        const text = result.estimated
+          ? `Table '${result.schema}.${result.table}' has ~${result.count} row(s) (estimate).`
+          : `Table '${result.schema}.${result.table}' has ${result.count} row(s).`;
 
-          const estimate = Number(estimateLookup.rows[0].estimate);
-          if (estimate < 0) {
-            return {
-              content: [
-                {
-                  type: 'text',
-                  text: `Row count estimate is not available for '${displaySchema}.${table}'. Run ANALYZE and retry.`,
-                },
-              ],
-              isError: true,
-            };
-          }
-
-          const schema =
-            resolved.schema ??
-            (typeof estimateLookup.rows[0].schema === 'string'
-              ? (estimateLookup.rows[0].schema as string)
-              : PUBLIC_SCHEMA);
-
-          return {
-            content: [
-              {
-                type: 'text',
-                text: `Table '${schema}.${table}' has ~${estimate} row(s) (estimate).`,
-              },
-            ],
-            structuredContent: {
-              table,
-              schema,
-              count: estimate,
-              estimated: true,
-              where_clause: null,
-            },
-          };
-        }
-
-        const schema =
-          resolved.schema ??
-          (await resolveVisibleSchema(resolved.target, params.database)) ??
-          PUBLIC_SCHEMA;
-        const sql =
-          params.where_clause !== undefined
-            ? `SELECT COUNT(*) as count FROM ${resolved.target} WHERE ${params.where_clause}`
-            : `SELECT COUNT(*) as count FROM ${resolved.target}`;
-
-        const result = await query(sql, undefined, params.database);
-        const count = Number(result.rows[0].count);
-
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Table '${schema}.${table}' has ${count} row(s).`,
-            },
-          ],
-          structuredContent: {
-            table,
-            schema,
-            count,
-            estimated: false,
-            where_clause: params.where_clause ?? null,
-          },
-        };
+        return ok(text, {
+          table: result.table,
+          schema: result.schema,
+          count: result.count,
+          estimated: result.estimated,
+          where_clause: result.where_clause,
+        });
       } catch (error) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Error counting rows: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-          isError: true,
-        };
+        return err(error);
       }
     },
   );

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CHARACTER_LIMIT } from '../src/constants.js';
-import { buildQueryDataResponse } from '../src/tools/query_data.js';
+import { buildQueryDataResponse } from '../src/services/query_data.js';
 
 function wideRows(count: number, chars: number): Record<string, unknown>[] {
   return Array.from({ length: count }, (_, index) => ({ id: index, body: 'x'.repeat(chars) }));

@@ -1,6 +1,6 @@
 # Testing
 
-- Unit tests (`db-config`, `sql-guard`, `catalog`, `query-output`) run without a database.
+- Unit tests (`db-config`, `errors`, `sql-guard`, `catalog`, `query-output`) run without a database.
 - `*.integration.test.ts` self-skip unless `TEST_DB_HOST` is set. `test/test-db.ts` maps `TEST_DB_*` onto `DB_*` at import time; point it at a disposable database, because tests create and drop schemas and tables.
 - `test/tools.integration.test.ts` asserts the exact tool list and each tool's required `outputSchema` fields (via `REQUIRED_OUTPUT_FIELDS`). Adding or renaming a tool or output field means updating it alongside `src/index.ts`.
 
