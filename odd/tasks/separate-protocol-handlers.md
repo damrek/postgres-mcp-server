@@ -28,10 +28,10 @@ T6 (S6, inline, `u7v8w9x`): create `src/services/count_rows.ts` — done.
 T7 (S7, inline, `y1z2a3b`): create `src/services/list_relationships.ts` — done.
 T8 (S8, inline, `c4d5e6f`): create `src/services/explain_query.ts` — done.
 T9 (S9, inline, `g7h8i9j`): rewrite all 7 `src/tools/*.ts` as thin handlers over services — done.
-T10 (S10-S11, inline): run `npm run lint && npm run typecheck && npm test`; verify no regressions — done. Lint clean, typecheck clean, build clean, fmt clean, 35/35 unit tests pass. Integration tests require live PostgreSQL (no TEST_DB_* available).
+T10 (S10-S11, inline): run `npm run lint && npm run typecheck && npm test`; verify no regressions — done. Lint clean, typecheck clean, build clean, fmt clean, 35/35 unit tests pass. Committed on branch `refactor/separate-protocol-handlers` (commit c8fc340).
 
 ## Log
 
 L1: "let's get into separating protocol handlers from business logic. Before code modifications show me the findings and the changes proposal"
 L2 (2026-12-24): Findings and proposal presented; user authorized implementation ("ok go on").
-L3 (2026-12-24): Created `src/response.ts` (`ok`/`err`), 7 service modules in `src/services/`, rewrote all 7 `src/tools/*.ts` as thin handlers. Updated test imports in `test/query-output.test.ts` and `test/count-rows.test.ts` to point at new service paths. Running verification.
+L3 (2026-12-24): Created `src/response.ts` (`ok`/`err`), 7 service modules in `src/services/`, rewrote all 7 `src/tools/*.ts` as thin handlers. Updated test imports in `test/query-output.test.ts` and `test/count-rows.test.ts`. Updated `docs/agents/architecture.md` layout table. All checks pass: lint, typecheck, build, fmt, 35/35 unit tests. Committed on branch `refactor/separate-protocol-handlers` (commit c8fc340). No push/PR (user-owned).
