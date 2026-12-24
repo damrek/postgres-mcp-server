@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { query } from '../db.js';
-import { checkReadOnlySql } from '../sql-guard.js';
+import { explainQuery } from '../services/explain_query.js';
+import { ok, err } from '../response.js';
 
 export function registerExplainQuery(server: McpServer): void {
   server.registerTool(
@@ -52,48 +52,17 @@ Error Handling:
       },
     },
     async (params) => {
-      const validation = checkReadOnlySql(`EXPLAIN ${params.sql}`);
-      if (!validation.valid) {
-        return {
-          content: [{ type: 'text', text: `Error: ${validation.reason}` }],
-          isError: true,
-        };
-      }
-
       try {
-        const explainSql = params.analyze
-          ? `EXPLAIN (FORMAT JSON, ANALYZE true, BUFFERS true) ${params.sql}`
-          : `EXPLAIN (FORMAT JSON) ${params.sql}`;
-        const result = await query(explainSql, undefined, params.database);
+        const result = await explainQuery(params.sql, params.analyze, params.database);
 
-        if (result.rows.length === 0) {
-          return {
-            content: [{ type: 'text', text: 'Error: EXPLAIN returned no query plan.' }],
-            isError: true,
-          };
-        }
-
-        const plan: unknown = result.rows[0]?.['QUERY PLAN'];
-
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Explain plan generated${params.analyze ? ' (analyze=true)' : ''}.`,
-            },
-          ],
-          structuredContent: { plan, analyze: params.analyze },
-        };
+        return ok(`Explain plan generated${result.analyze ? ' (analyze=true)' : ''}.`, {
+          plan: result.plan,
+          analyze: result.analyze,
+        });
       } catch (error) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Error generating query plan: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-          isError: true,
-        };
+        return err(
+          `Error generating query plan: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
     },
   );

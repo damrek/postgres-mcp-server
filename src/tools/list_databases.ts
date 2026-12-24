@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { query } from '../db.js';
+import { listDatabases } from '../services/list_databases.js';
+import { ok, err } from '../response.js';
 
 export function registerListDatabases(server: McpServer): void {
   server.registerTool(
@@ -31,30 +32,13 @@ Error Handling:
     },
     async () => {
       try {
-        const result = await query(
-          'SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname',
-        );
-        const databases = result.rows.map((r) => r.datname as string);
+        const result = await listDatabases();
 
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Found ${databases.length} database(s).`,
-            },
-          ],
-          structuredContent: { databases },
-        };
+        return ok(`Found ${result.databases.length} database(s).`, { databases: result.databases });
       } catch (error) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Error listing databases: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-          isError: true,
-        };
+        return err(
+          `Error listing databases: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
     },
   );

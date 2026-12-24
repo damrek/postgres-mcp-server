@@ -1,16 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { query } from '../db.js';
-import {
-  foldUnquotedIdentifier,
-  columnsQuery,
-  constraintsQuery,
-  indexesQuery,
-  mapConstraints,
-  mapIndexes,
-  PUBLIC_SCHEMA,
-  resolveSchemaName,
-} from '../catalog.js';
+import { describeTable } from '../services/describe_table.js';
+import { ok, err } from '../response.js';
+import { PUBLIC_SCHEMA } from '../catalog.js';
 
 export function registerDescribeTable(server: McpServer): void {
   server.registerTool(
@@ -87,75 +79,24 @@ Error Handling:
     },
     async (params) => {
       try {
-        const schema = await resolveSchemaName(params.schema, params.database);
-        if (!schema) {
-          return {
-            content: [{ type: 'text', text: `Error: Schema '${params.schema}' does not exist.` }],
-            isError: true,
-          };
-        }
+        const result = await describeTable(params.table_name, params.schema, params.database);
 
-        const table = foldUnquotedIdentifier(params.table_name);
-        const columnLookup = columnsQuery(table, schema);
-        const constraintLookup = constraintsQuery(table, schema);
-        const indexLookup = indexesQuery(table, schema);
+        const text =
+          result.columns.length === 0
+            ? `No columns found for table '${result.schema}.${result.table}'. Table may not exist.`
+            : `Described ${result.schema}.${result.table}: ${result.columns.length} columns, ${result.constraints.length} constraints, ${result.indexes.length} indexes.`;
 
-        const [columnsResult, constraintsResult, indexesResult] = await Promise.all([
-          query(columnLookup.sql, columnLookup.params, params.database),
-          query(constraintLookup.sql, constraintLookup.params, params.database),
-          query(indexLookup.sql, indexLookup.params, params.database),
-        ]);
-
-        if (columnsResult.rows.length === 0) {
-          return {
-            content: [
-              {
-                type: 'text',
-                text: `No columns found for table '${schema}.${table}'. Table may not exist.`,
-              },
-            ],
-            structuredContent: {
-              table,
-              schema,
-              columns: [],
-              constraints: [],
-              indexes: [],
-            },
-          };
-        }
-
-        const columns = columnsResult.rows.map((r) => ({
-          name: r.column_name as string,
-          type: r.data_type as string,
-          nullable: (r.is_nullable as string) === 'YES',
-          default: r.column_default as string | null,
-        }));
-
-        const constraints = mapConstraints(constraintsResult.rows);
-        const indexes = mapIndexes(indexesResult.rows);
-
-        const summary = `Described ${schema}.${table}: ${columns.length} columns, ${constraints.length} constraints, ${indexes.length} indexes.`;
-
-        return {
-          content: [{ type: 'text', text: summary }],
-          structuredContent: {
-            table,
-            schema,
-            columns,
-            constraints,
-            indexes,
-          },
-        };
+        return ok(text, {
+          table: result.table,
+          schema: result.schema,
+          columns: result.columns,
+          constraints: result.constraints,
+          indexes: result.indexes,
+        });
       } catch (error) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Error describing table: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-          isError: true,
-        };
+        return err(
+          `Error describing table: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
     },
   );

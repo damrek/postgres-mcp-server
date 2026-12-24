@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { query } from '../db.js';
-import { mapRelationships, relationshipsQuery } from '../catalog.js';
+import { listRelationships } from '../services/list_relationships.js';
+import { ok, err } from '../response.js';
 
 export function registerListRelationships(server: McpServer): void {
   server.registerTool(
@@ -59,41 +59,24 @@ Example:
     },
     async (params) => {
       try {
-        const lookup = relationshipsQuery({ tableName: params.table_name });
-        const result = await query(lookup.sql, lookup.params, params.database);
+        const result = await listRelationships(params.table_name, params.database);
 
-        if (result.rows.length === 0) {
-          const message = params.table_name
-            ? `No foreign key relationships found for table '${params.table_name}'.`
-            : 'No foreign key relationships found in the database.';
-          return {
-            content: [{ type: 'text', text: message }],
-            structuredContent: { relationships: [], count: 0 },
-          };
-        }
+        const text =
+          result.relationships.length === 0
+            ? params.table_name
+              ? `No foreign key relationships found for table '${params.table_name}'.`
+              : 'No foreign key relationships found in the database.'
+            : `Found ${result.count} foreign key relationship(s).`;
 
-        const relationships = mapRelationships(result.rows);
-
-        return {
-          content: [
-            { type: 'text', text: `Found ${relationships.length} foreign key relationship(s).` },
-          ],
-          structuredContent: {
-            relationships,
-            count: relationships.length,
-            database: params.database || process.env.DB_NAME,
-          },
-        };
+        return ok(text, {
+          relationships: result.relationships,
+          count: result.count,
+          database: result.database || process.env.DB_NAME,
+        });
       } catch (error) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Error listing relationships: ${error instanceof Error ? error.message : String(error)}`,
-            },
-          ],
-          isError: true,
-        };
+        return err(
+          `Error listing relationships: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
     },
   );
