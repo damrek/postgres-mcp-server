@@ -74,9 +74,7 @@ Example:
           database: result.database || process.env.DB_NAME,
         });
       } catch (error) {
-        return err(
-          `Error listing relationships: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        return err(error);
       }
     },
   );

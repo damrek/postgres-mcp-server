@@ -60,9 +60,7 @@ Error Handling:
           analyze: result.analyze,
         });
       } catch (error) {
-        return err(
-          `Error generating query plan: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        return err(error);
       }
     },
   );

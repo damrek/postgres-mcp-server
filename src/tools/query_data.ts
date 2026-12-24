@@ -65,7 +65,7 @@ Error Handling:
 
         return ok(result.text, result.structuredContent);
       } catch (error) {
-        return err(`Query error: ${error instanceof Error ? error.message : String(error)}`);
+        return err(error);
       }
     },
   );

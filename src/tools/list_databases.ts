@@ -36,9 +36,7 @@ Error Handling:
 
         return ok(`Found ${result.databases.length} database(s).`, { databases: result.databases });
       } catch (error) {
-        return err(
-          `Error listing databases: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        return err(error);
       }
     },
   );

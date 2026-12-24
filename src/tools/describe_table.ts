@@ -94,9 +94,7 @@ Error Handling:
           indexes: result.indexes,
         });
       } catch (error) {
-        return err(
-          `Error describing table: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        return err(error);
       }
     },
   );

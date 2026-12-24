@@ -80,9 +80,7 @@ Error Handling:
           where_clause: result.where_clause,
         });
       } catch (error) {
-        return err(
-          `Error counting rows: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        return err(error);
       }
     },
   );

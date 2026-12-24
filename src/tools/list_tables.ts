@@ -59,9 +59,7 @@ Error Handling:
           database: result.database || process.env.DB_NAME,
         });
       } catch (error) {
-        return err(
-          `Error listing tables: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        return err(error);
       }
     },
   );
