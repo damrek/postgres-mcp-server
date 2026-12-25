@@ -1,4 +1,4 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { describeTable } from '../services/describe_table.js';
 import { ok, err } from '../response.js';
@@ -29,7 +29,7 @@ Example:
 
 Error Handling:
   - Returns text noting the table may not exist when no columns are found`,
-      inputSchema: {
+      inputSchema: z.object({
         table_name: z.string().describe('Name of the table to describe'),
         schema: z
           .string()
@@ -42,8 +42,8 @@ Error Handling:
           .string()
           .optional()
           .describe('Database name (optional, uses DB_NAME env if omitted)'),
-      },
-      outputSchema: {
+      }),
+      outputSchema: z.object({
         table: z.string(),
         schema: z.string(),
         columns: z.array(
@@ -69,7 +69,7 @@ Error Handling:
             definition: z.string(),
           }),
         ),
-      },
+      }),
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

@@ -1,4 +1,4 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { queryData } from '../services/query_data.js';
 import { ok, err } from '../response.js';
@@ -28,7 +28,7 @@ Example:
 Error Handling:
   - Rejects non-read-only queries and statement stacking
   - Returns error for syntax errors or invalid tables`,
-      inputSchema: {
+      inputSchema: z.object({
         sql: z.string().min(1).describe('SELECT query to execute (use $1, $2 for parameters)'),
         params: z
           .array(z.union([z.string(), z.number(), z.boolean()]))
@@ -45,13 +45,13 @@ Error Handling:
           .max(1000)
           .default(100)
           .describe('Maximum rows to return (default: 100, max: 1000)'),
-      },
-      outputSchema: {
+      }),
+      outputSchema: z.object({
         rows: z.array(z.record(z.string(), z.unknown())),
         count: z.number(),
         fields: z.array(z.string()),
         truncated: z.boolean(),
-      },
+      }),
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

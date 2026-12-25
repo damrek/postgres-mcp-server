@@ -1,4 +1,4 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { explainQuery } from '../services/explain_query.js';
 import { ok, err } from '../response.js';
@@ -27,7 +27,7 @@ Example:
 Error Handling:
   - Rejects writes, DDL, SELECT INTO, locking clauses, and statement stacking
   - Returns an error when EXPLAIN produces no plan`,
-      inputSchema: {
+      inputSchema: z.object({
         sql: z.string().min(1).describe('Read-only statement to explain'),
         analyze: z
           .boolean()
@@ -39,11 +39,11 @@ Error Handling:
           .string()
           .optional()
           .describe('Database name (optional, uses DB_NAME env if omitted)'),
-      },
-      outputSchema: {
+      }),
+      outputSchema: z.object({
         plan: z.unknown(),
         analyze: z.boolean(),
-      },
+      }),
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

@@ -20,7 +20,7 @@ npm test
 docker compose down -v
 ```
 
-Integration tests self-skip when `TEST_DB_HOST` is unset, so `npm test` alone runs only the unit tests.
+Database-backed integration tests self-skip when `TEST_DB_HOST` is unset. `npm test` alone runs the unit, tool-surface, and dual-era stdio protocol tests (64 tests total with the disposable database running, 55 without).
 
 Manual inspection with MCP Inspector:
 

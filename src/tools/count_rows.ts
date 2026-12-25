@@ -1,4 +1,4 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { countRows } from '../services/count_rows.js';
 import { ok, err } from '../response.js';
@@ -28,7 +28,7 @@ Example:
 Error Handling:
   - Returns an error if the table doesn't exist or WHERE clause is invalid
   - exact=false rejects where_clause and reports when no estimate is available`,
-      inputSchema: {
+      inputSchema: z.object({
         table_name: z.string().min(1).describe('Name of the table to count rows from'),
         where_clause: z
           .string()
@@ -44,14 +44,14 @@ Error Handling:
           .string()
           .optional()
           .describe('Database name (optional, uses DB_NAME env if omitted)'),
-      },
-      outputSchema: {
+      }),
+      outputSchema: z.object({
         table: z.string(),
         schema: z.string(),
         count: z.number(),
         estimated: z.boolean(),
         where_clause: z.string().nullable(),
-      },
+      }),
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

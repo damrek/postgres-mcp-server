@@ -1,4 +1,4 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { listDatabases } from '../services/list_databases.js';
 import { ok, err } from '../response.js';
@@ -19,10 +19,10 @@ Example:
 
 Error Handling:
   - Returns an error message if the connection fails`,
-      inputSchema: {},
-      outputSchema: {
+      inputSchema: z.object({}),
+      outputSchema: z.object({
         databases: z.array(z.string()),
-      },
+      }),
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

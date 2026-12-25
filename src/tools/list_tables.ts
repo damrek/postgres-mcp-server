@@ -1,4 +1,4 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { listTables } from '../services/list_tables.js';
 import { ok, err } from '../response.js';
@@ -24,7 +24,7 @@ Example:
 
 Error Handling:
   - Returns an error if the database doesn't exist or connection fails`,
-      inputSchema: {
+      inputSchema: z.object({
         schema: z
           .string()
           .min(1)
@@ -36,12 +36,12 @@ Error Handling:
           .string()
           .optional()
           .describe('Database name to list tables from (optional, uses DB_NAME env if omitted)'),
-      },
-      outputSchema: {
+      }),
+      outputSchema: z.object({
         tables: z.array(z.string()),
         schema: z.string(),
         database: z.string().optional(),
-      },
+      }),
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,

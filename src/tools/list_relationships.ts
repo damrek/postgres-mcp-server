@@ -1,4 +1,4 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { listRelationships } from '../services/list_relationships.js';
 import { ok, err } from '../response.js';
@@ -25,7 +25,7 @@ Example:
   - "What tables are related to the users table?" → table_name="users"
   - "Show me all relationships in the database" → no table_name filter
   - "How do orders connect to customers?" → table_name="orders"`,
-      inputSchema: {
+      inputSchema: z.object({
         table_name: z
           .string()
           .optional()
@@ -34,8 +34,8 @@ Example:
           .string()
           .optional()
           .describe('Database name (optional, uses DB_NAME env if omitted)'),
-      },
-      outputSchema: {
+      }),
+      outputSchema: z.object({
         relationships: z.array(
           z.object({
             constraint_name: z.string(),
@@ -49,7 +49,7 @@ Example:
         ),
         count: z.number(),
         database: z.string().optional(),
-      },
+      }),
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
