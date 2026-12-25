@@ -1,3 +1,4 @@
+import { McpError } from '../errors.js';
 import { query } from '../db.js';
 import { foldUnquotedIdentifier, PUBLIC_SCHEMA, quoteIdentifier } from '../catalog.js';
 import { checkTableName, checkWhereClause } from '../sql-guard.js';
@@ -54,17 +55,32 @@ export async function countRows(
 ): Promise<CountRowsResult> {
   const tableValidation = checkTableName(tableName);
   if (!tableValidation.valid) {
-    throw new Error(tableValidation.reason);
+    throw new McpError({
+      code: 'query_rejected',
+      message: `Error: ${tableValidation.reason}`,
+      category: 'validation',
+      retryable: false,
+    });
   }
 
   if (!exact && whereClause !== undefined) {
-    throw new Error('exact=false does not support where_clause.');
+    throw new McpError({
+      code: 'query_rejected',
+      message: 'Error: exact=false does not support where_clause.',
+      category: 'validation',
+      retryable: false,
+    });
   }
 
   if (whereClause !== undefined) {
     const clauseValidation = checkWhereClause(whereClause);
     if (!clauseValidation.valid) {
-      throw new Error(clauseValidation.reason);
+      throw new McpError({
+        code: 'query_rejected',
+        message: `Error: ${clauseValidation.reason}`,
+        category: 'validation',
+        retryable: false,
+      });
     }
   }
 
@@ -84,14 +100,22 @@ export async function countRows(
     );
 
     if (estimateLookup.rows.length === 0) {
-      throw new Error(`Table '${displaySchema}.${table}' not found.`);
+      throw new McpError({
+        code: 'pg_query_error',
+        message: `Error: Table '${displaySchema}.${table}' not found.`,
+        category: 'query',
+        retryable: false,
+      });
     }
 
     const estimate = Number(estimateLookup.rows[0].estimate);
     if (estimate < 0) {
-      throw new Error(
-        `Row count estimate is not available for '${displaySchema}.${table}'. Run ANALYZE and retry.`,
-      );
+      throw new McpError({
+        code: 'pg_query_error',
+        message: `Row count estimate is not available for '${displaySchema}.${table}'. Run ANALYZE and retry.`,
+        category: 'query',
+        retryable: false,
+      });
     }
 
     const schema =

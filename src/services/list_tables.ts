@@ -1,3 +1,4 @@
+import { McpError } from '../errors.js';
 import { query } from '../db.js';
 import { resolveSchemaName } from '../catalog.js';
 
@@ -11,7 +12,12 @@ export async function listTables(
 }> {
   const resolvedSchema = await resolveSchemaName(schema, database);
   if (!resolvedSchema) {
-    throw new Error(`Schema '${schema}' does not exist.`);
+    throw new McpError({
+      code: 'pg_query_error',
+      message: `Error: Schema '${schema}' does not exist.`,
+      category: 'query',
+      retryable: false,
+    });
   }
 
   const result = await query(
