@@ -1,3 +1,4 @@
+import { McpError } from '../errors.js';
 import { query } from '../db.js';
 import {
   foldUnquotedIdentifier,
@@ -44,7 +45,12 @@ export async function describeTable(
 ): Promise<DescribeTableResult> {
   const resolvedSchema = await resolveSchemaName(schema, database);
   if (!resolvedSchema) {
-    throw new Error(`Schema '${schema}' does not exist.`);
+    throw new McpError({
+      code: 'pg_query_error',
+      message: `Error: Schema '${schema}' does not exist.`,
+      category: 'query',
+      retryable: false,
+    });
   }
 
   const foldedTable = foldUnquotedIdentifier(table);

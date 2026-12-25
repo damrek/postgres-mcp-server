@@ -1,3 +1,4 @@
+import { McpError } from '../errors.js';
 import { query } from '../db.js';
 import { checkReadOnlySql } from '../sql-guard.js';
 
@@ -13,7 +14,12 @@ export async function explainQuery(
 ): Promise<ExplainQueryResult> {
   const validation = checkReadOnlySql(`EXPLAIN ${sql}`);
   if (!validation.valid) {
-    throw new Error(validation.reason);
+    throw new McpError({
+      code: 'query_rejected',
+      message: `Error: ${validation.reason}`,
+      category: 'validation',
+      retryable: false,
+    });
   }
 
   const explainSql = analyze
@@ -22,7 +28,12 @@ export async function explainQuery(
   const result = await query(explainSql, undefined, database);
 
   if (result.rows.length === 0) {
-    throw new Error('EXPLAIN returned no query plan.');
+    throw new McpError({
+      code: 'pg_query_error',
+      message: 'Error: EXPLAIN returned no query plan.',
+      category: 'query',
+      retryable: false,
+    });
   }
 
   const plan: unknown = result.rows[0]?.['QUERY PLAN'];
