@@ -20,6 +20,7 @@ Verify with `npm run lint && npm run typecheck && npm test`. No CI workflow is c
 
 ## Non-negotiables
 
+- MCP SDK v2: import server APIs from `@modelcontextprotocol/server` (and `serveStdio` from `@modelcontextprotocol/server/stdio`), and serve stdio through `serveStdio(() => buildServer())` so both 2025-era and 2026-07-28 clients work. `@modelcontextprotocol/client` is test-only.
 - All SQL goes through `query()` / `queryLimited()` in `src/db.ts`; the wrapper re-validates read-only SQL, opens a read-only transaction, and applies the statement timeout. Never call `pg`/`Pool` directly from a tool.
 - Relative imports in `.ts` source end in `.js` (ESM, `module: Node16`).
 - Every tool declares an `outputSchema` matching its `structuredContent`; `content` text is a one-line summary.
