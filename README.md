@@ -2,6 +2,8 @@
 
 Read-only MCP server for PostgreSQL, exposed over stdio to any [Model Context Protocol](https://modelcontextprotocol.io) client (Claude Desktop, Cursor, or another MCP client). Seven tools cover schema inspection, read-only queries, execution plans, row counts, and foreign keys. Use it for inspection and debugging, not migrations or writes.
 
+Built on the MCP TypeScript SDK v2 (`@modelcontextprotocol/server`); a single stdio entry serves both 2025-era clients (`initialize`) and the 2026-07-28 revision (`server/discover`).
+
 ## Quick start
 
 Requirements: Node.js 20.19+, 22.13+, or 24+ (see `engines` in `package.json`); PostgreSQL (tested against 16); TCP access to `DB_HOST`/`DB_PORT`.
@@ -86,15 +88,15 @@ DB_HOST=localhost DB_USER=postgres DB_ALLOW_PRIVILEGED_ROLE=true node dist/index
 
 ## Tools
 
-| Tool | Use it for | Main inputs |
-| ---- | ---------- | ----------- |
-| `postgres_list_databases` | Discover databases | — |
-| `postgres_list_tables` | List tables/views in a schema | `schema`, `database` |
-| `postgres_describe_table` | Columns, constraints, indexes | `table_name`, `schema`, `database` |
-| `postgres_query_data` | Run one read-only statement | `sql`, `params`, `limit`, `database` |
-| `postgres_explain_query` | JSON execution plan | `sql`, `analyze`, `database` |
-| `postgres_count_rows` | Exact/estimated row counts | `table_name`, `where_clause`, `exact`, `database` |
-| `postgres_list_relationships` | Foreign keys / JOIN hints | `table_name`, `database` |
+| Tool                          | Use it for                    | Main inputs                                       |
+| ----------------------------- | ----------------------------- | ------------------------------------------------- |
+| `postgres_list_databases`     | Discover databases            | —                                                 |
+| `postgres_list_tables`        | List tables/views in a schema | `schema`, `database`                              |
+| `postgres_describe_table`     | Columns, constraints, indexes | `table_name`, `schema`, `database`                |
+| `postgres_query_data`         | Run one read-only statement   | `sql`, `params`, `limit`, `database`              |
+| `postgres_explain_query`      | JSON execution plan           | `sql`, `analyze`, `database`                      |
+| `postgres_count_rows`         | Exact/estimated row counts    | `table_name`, `where_clause`, `exact`, `database` |
+| `postgres_list_relationships` | Foreign keys / JOIN hints     | `table_name`, `database`                          |
 
 All tools except `postgres_list_databases` take an optional `database` (defaults to `DB_NAME`). Output uses `outputSchema`/`structuredContent`; errors return `isError: true` with `{ error: { code, message, category, retryable } }`.
 

@@ -21,14 +21,14 @@ S6: All existing unit and integration tests pass; add unit tests for error class
 
 ## Tasks
 
-| ID  | Specs | Route  | Commit                                                          | Status  |
-| --- | ----- | ------ | --------------------------------------------------------------- | ------- |
-| T1  | S1    | inline | error module: McpError + classification                         | done |
-| T2  | S2    | inline | response.ts: structured error emission                          | done |
-| T3  | S2    | inline | all seven tools route errors through standardized handler       | done |
-| T4  | S3    | inline | constants.ts: centralize timeout config                         | done |
-| T5  | S4,S5 | inline | db.ts: retry wrapper around query()/queryLimited()              | done |
-| T6  | S6    | inline | unit tests for error classification, structured errors, retries | done |
+| ID  | Specs | Route  | Commit                                                          | Status |
+| --- | ----- | ------ | --------------------------------------------------------------- | ------ |
+| T1  | S1    | inline | error module: McpError + classification                         | done   |
+| T2  | S2    | inline | response.ts: structured error emission                          | done   |
+| T3  | S2    | inline | all seven tools route errors through standardized handler       | done   |
+| T4  | S3    | inline | constants.ts: centralize timeout config                         | done   |
+| T5  | S4,S5 | inline | db.ts: retry wrapper around query()/queryLimited()              | done   |
+| T6  | S6    | inline | unit tests for error classification, structured errors, retries | done   |
 
 ## Log
 
