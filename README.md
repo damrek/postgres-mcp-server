@@ -4,6 +4,8 @@ Read-only MCP server for PostgreSQL, exposed over stdio to any [Model Context Pr
 
 ## Quick start
 
+Requirements: Node.js 20.19+, 22.13+, or 24+ (see `engines` in `package.json`); PostgreSQL (tested against 16); TCP access to `DB_HOST`/`DB_PORT`.
+
 ```bash
 git clone https://github.com/damrek/postgres-mcp-server.git
 cd postgres-mcp-server
@@ -11,11 +13,14 @@ npm ci
 npm run build
 ```
 
-Requirements: Node.js 20.19+, 22.13+, or 24+ (see `engines` in `package.json`); PostgreSQL (tested against 16); TCP access to `DB_HOST`/`DB_PORT`.
+Set the connection variables (full list in [Configuration](docs/user/configuration.md)):
 
-1. Set the environment variables below.
-2. Add the server to your [MCP client](#connect-a-client).
-3. Verify with `npm test` or the [MCP Inspector](#manual-testing-with-mcp-inspector).
+```bash
+export DB_HOST=localhost DB_PORT=5432 DB_USER=postgres DB_NAME=your_database
+# export DB_PASSWORD=your_password
+```
+
+Add the server to your [MCP client](#connect-a-client), then verify with `npm test` or the [MCP Inspector](#manual-testing-with-mcp-inspector).
 
 ## Configuration
 
@@ -45,6 +50,31 @@ All connection variables and timeouts are documented in [Configuration](docs/use
 
 **Cursor** — use the same `mcpServers` block in `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (global). Restart; a green dot next to the server name in **Settings > MCP** means the connection succeeded.
 
+**OpenCode** — add to `~/.config/opencode/opencode.json` (or project `opencode.json`), or run `opencode mcp add`:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "postgres": {
+        "type": "local",
+        "command": ["node", "/absolute/path/to/postgres-mcp-server/dist/index.js"],
+        "environment": {
+          "DB_HOST": "localhost",
+          "DB_PORT": "5432",
+          "DB_USER": "postgres",
+          "DB_PASSWORD": "your_password",
+          "DB_NAME": "your_database"
+        },
+        "enabled": true
+      }
+    }
+  }
+}
+```
+
+Restart OpenCode; the server should appear in the MCP servers list.
+
 **Other clients** — build first, then run:
 
 ```bash
@@ -56,17 +86,17 @@ DB_HOST=localhost DB_USER=postgres DB_ALLOW_PRIVILEGED_ROLE=true node dist/index
 
 ## Tools
 
-| Tool                          | Use it for                        | Main inputs                                       |
-| ----------------------------- | --------------------------------- | ------------------------------------------------- |
-| `postgres_list_databases`     | Discover databases                | -                                                 |
-| `postgres_list_tables`        | List tables and views in a schema | `schema`, `database`                              |
-| `postgres_describe_table`     | Columns, constraints, and indexes | `table_name`, `schema`, `database`                |
-| `postgres_query_data`         | Run one read-only statement       | `sql`, `params`, `limit`, `database`              |
-| `postgres_explain_query`      | Inspect a JSON execution plan     | `sql`, `analyze`, `database`                      |
-| `postgres_count_rows`         | Exact or estimated row counts     | `table_name`, `where_clause`, `exact`, `database` |
-| `postgres_list_relationships` | Foreign keys and JOIN hints       | `table_name`, `database`                          |
+| Tool | Use it for | Main inputs |
+| ---- | ---------- | ----------- |
+| `postgres_list_databases` | Discover databases | — |
+| `postgres_list_tables` | List tables/views in a schema | `schema`, `database` |
+| `postgres_describe_table` | Columns, constraints, indexes | `table_name`, `schema`, `database` |
+| `postgres_query_data` | Run one read-only statement | `sql`, `params`, `limit`, `database` |
+| `postgres_explain_query` | JSON execution plan | `sql`, `analyze`, `database` |
+| `postgres_count_rows` | Exact/estimated row counts | `table_name`, `where_clause`, `exact`, `database` |
+| `postgres_list_relationships` | Foreign keys / JOIN hints | `table_name`, `database` |
 
-All tools except `postgres_list_databases` accept an optional `database` (defaults to `DB_NAME`, or the user's default database when unset). Every tool publishes an `outputSchema` matching its `structuredContent`. Text content is a one-line summary; full data is in `structuredContent`. Errors are returned as `isError: true` with structured content `{ error: { code, message, category, retryable } }` plus a one-line text summary, so clients can branch on code/category/retryable instead of parsing message text.
+All tools except `postgres_list_databases` take an optional `database` (defaults to `DB_NAME`). Output uses `outputSchema`/`structuredContent`; errors return `isError: true` with `{ error: { code, message, category, retryable } }`.
 
 ### Behavior notes
 
@@ -74,30 +104,7 @@ See [Behaviour notes](docs/user/behaviour-notes.md) for detailed tool behaviour 
 
 ## Testing
 
-Unit tests always run; integration tests need a disposable PostgreSQL database and skip without it:
-
-```bash
-TEST_DB_HOST=127.0.0.1 \
-TEST_DB_PORT=5432 \
-TEST_DB_USER=postgres \
-TEST_DB_PASSWORD=postgres \
-TEST_DB_NAME=postgres \
-npm test
-```
-
-Manual inspection with MCP Inspector:
-
-```bash
-npx @modelcontextprotocol/inspector \
-  -e DB_HOST=localhost \
-  -e DB_PORT=5432 \
-  -e DB_USER=postgres \
-  -e DB_ALLOW_PRIVILEGED_ROLE=true \
-  -e DB_PASSWORD=your_password \
-  node /path/to/postgres-mcp-server/dist/index.js
-```
-
-Development: `npm run dev` (hot reload), `npm run build`, `npm run clean`, `npm run lint`, `npm run typecheck`.
+See [Testing](docs/user/testing.md) for unit/integration test commands and MCP Inspector usage.
 
 ## Security
 
